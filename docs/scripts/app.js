@@ -16078,7 +16078,8 @@ function getDailyRoutinePlanningWindow(preferences = {}, now = new Date()) {
     && configuredStart < 24
     ? configuredStart
     : 7.5;
-  const startHour = Math.max(currentHour, preferredStart);
+  const startHour = preferredStart;
+  const schedulingStartHour = Math.max(currentHour, startHour);
   let bedtimeSnapshot = "";
   let bedtimeHour = null;
 
@@ -16100,16 +16101,21 @@ function getDailyRoutinePlanningWindow(preferences = {}, now = new Date()) {
     : 22;
   const endHour = Math.max(startHour, bedtimeHour ?? preferredEnd);
   const remainingHours = Math.max(0, endHour - startHour);
+  const availableHoursToday = Math.max(0, endHour - schedulingStartHour);
   const headroomHours = Math.min(1.5, remainingHours * 0.2);
+  const taskHeadroomHours = Math.min(1.5, availableHoursToday * 0.2);
 
   return {
     currentHour,
     startHour,
+    schedulingStartHour,
     endHour,
     bedtimeHour,
     bedtimeSnapshot,
     remainingHours,
+    availableHoursToday,
     headroomHours,
+    taskHeadroomHours,
     scheduleCutoff: endHour - headroomHours
   };
 }
@@ -16158,10 +16164,10 @@ function buildDataPersonalizedRoutine() {
   const taskBlockCount = Math.min(
     pendingTasks.length,
     4,
-    Math.floor(Math.max(0, planning.remainingHours - planning.headroomHours) / estimatedTaskHours)
+    Math.floor(Math.max(0, planning.availableHoursToday - planning.taskHeadroomHours) / estimatedTaskHours)
   );
   if (planning.remainingHours >= 1) {
-    appendIfFits(0.25, "Ease into the next part of your day", "Take a moment to notice what would help, then choose a comfortable pace.");
+    appendIfFits(0.25, "Ease into the morning", "Take a moment to notice what would help, then choose a comfortable pace.");
   }
 
   if (planning.currentHour >= 11 && planning.currentHour < 14
@@ -16175,7 +16181,8 @@ function buildDataPersonalizedRoutine() {
     if (!appendIfFits(
       0.75,
       `Task focus: ${taskName.slice(0, 72)}`,
-      `Work on the first step of "${taskName.slice(0, 140)}", then decide whether to continue or pause.`
+      `Work on the first step of "${taskName.slice(0, 140)}", then decide whether to continue or pause.`,
+      planning.schedulingStartHour
     )) break;
     scheduledTaskCount += 1;
     if (index < taskBlockCount - 1) {
