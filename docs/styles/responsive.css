@@ -56,11 +56,6 @@
   font-weight:600;
 }
 
-.wellness-actions{
-  margin:10px 0 0;
-  padding-left:18px;
-}
-
 .wellness-do-now{
   margin:10px 0 0;
   padding:8px 10px;
@@ -68,15 +63,6 @@
   border:1px solid rgba(255,255,255,.22);
   background:rgba(255,255,255,.08);
   font-weight:700;
-}
-
-.wellness-actions li{
-  margin:5px 0;
-}
-
-.wellness-secondary-task{
-  font-size:13px;
-  opacity:.9;
 }
 
 .water-clear-btn{
@@ -517,7 +503,6 @@
 }
 
 .burnout-sub{margin:0;font-size:13px;opacity:.92}
-.burnout-do-now{text-align:left}
 .burnout-list{margin:8px 0 0;padding-left:18px}
 .burnout-list li{margin:4px 0}
 .burnout-list.is-checklist{
@@ -614,15 +599,10 @@
   }
 
   .dashboard-loading-card{
+    width:calc(100vw - 24px);
     min-height:350px;
     padding:28px 18px 24px;
     border-radius:24px;
-  }
-
-  .dashboard-loading-art{
-    width:124px;
-    height:124px;
-    margin-bottom:16px;
   }
 
   .dashboard-focus-card{
@@ -653,6 +633,10 @@
 
   .card h2{
     font-size:21px;
+  }
+
+  .spotify-playlist-actions{
+    flex-direction:column;
   }
 
 }
@@ -686,25 +670,9 @@
 }
 
 @media (max-height: 600px){
-  .dashboard.preload-shell .dashboard-loading{
-    padding-bottom:calc(16px + 30px + env(safe-area-inset-bottom));
-  }
-
   .dashboard-loading-card{
     min-height:320px;
     padding:18px 18px 20px;
-  }
-
-  .dashboard-loading-art{
-    width:104px;
-    height:104px;
-    margin-bottom:12px;
-  }
-}
-
-@media (max-width: 480px) and (pointer: coarse){
-  .dashboard.preload-shell .dashboard-loading{
-    padding-bottom:calc(16px + 50px + env(safe-area-inset-bottom));
   }
 }
 

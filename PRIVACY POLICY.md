@@ -1,5 +1,5 @@
 # Lumevine Privacy Policy
-**Effective date: November 14, 2026**
+**Effective date: December 1, 2026**
 
 This Privacy Policy explains how Lumevine handles information when you use the Lumevine application. We use information to operate the app, sync your account, and provide its features. Please avoid entering information you would not want stored with your account.
 
@@ -28,12 +28,12 @@ Information is used to:
 ## 4. AI Companion
 AI Companion messages may be stored with your account so the app can display chat history and provide conversation features. Do not use the AI Companion to submit passwords, payment-card details, or other highly sensitive information. The AI Companion is not a medical professional and does not provide medical diagnosis or treatment.
 
-Which AI provider processes conversations? Lumevine's AI Companion currently uses rules-based logic built into the app. It does not send your messages to an external generative-AI provider to generate responses.
+Where are AI responses generated? General AI Companion responses are generated in your browser using the LFM2.5-350M-ONNX model through Transformers.js. The browser may download the runtime and model files from jsDelivr and Hugging Face on first use and cache them for later visits. Those hosts may receive technical information needed to deliver the downloads, such as your IP address and browser request metadata; the downloads do not include your prompts. Your prompts are processed locally by the browser; Lumevine does not send them to a hosted AI inference API. If the model cannot load, the app falls back to its built-in assistant logic. App actions are handled separately by Lumevine and may update data stored in Firebase.
 
-Are conversations used to train AI models? No. Lumevine does not use your AI Companion conversations to train AI models or send them to an AI model provider for training. Conversation history may be stored in Firebase with your account so the app can display it and provide chat features.
+Are conversations used to train AI models? No. Lumevine does not use your AI Companion conversations to train AI models or send them to a model provider for training. Conversation history may still be stored in Firebase with your account so the app can display it and provide chat features.
 
 ## 5. When information is shared
-Lumevine does not sell your personal information. Information may be processed by service providers needed to run the app, including Google Firebase services for authentication and cloud data storage. Friend-related information is used to provide the friend features you choose to use.
+Lumevine does not sell your personal information. Information may be processed by service providers needed to run the app, including Google Firebase services for authentication and cloud data storage, and jsDelivr and Hugging Face for the on-device AI runtime and model downloads. Friend-related information is used to provide the friend features you choose to use.
 
 The app includes an embedded Spotify player. If you use it, Spotify may receive information about your interaction with its player under Spotify’s Privacy Policy. The app is hosted using GitHub Pages; GitHub may process technical information associated with visiting the site under GitHub’s Privacy Statement.
 

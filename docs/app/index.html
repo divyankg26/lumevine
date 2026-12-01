@@ -27,10 +27,10 @@
   }());
 </script>
 
-<link rel="stylesheet" href="../styles/base.css">
-<link rel="stylesheet" href="../styles/layout.css">
-<link rel="stylesheet" href="../styles/components.css">
-<link rel="stylesheet" href="../styles/responsive.css">
+<link rel="stylesheet" href="../styles/base.css?v=20261202-1">
+<link rel="stylesheet" href="../styles/layout.css?v=20261201-2">
+<link rel="stylesheet" href="../styles/components.css?v=20261201-3">
+<link rel="stylesheet" href="../styles/responsive.css?v=20261202-1">
 </head>
 <body>
 
@@ -55,7 +55,8 @@
     <button id="actionButton" onclick="handleAuth()">Sign In</button>
     <button id="resetPasswordButton" class="google-btn" onclick="sendResetPasswordEmail()">Reset Password</button>
     <button id="resendVerificationButton" class="google-btn" onclick="resendVerificationEmailFromModal()">Resend Verification Email</button>
-    <button id="googleAuthButton" class="google-btn" onclick="handleGoogleAuth()">Sign In with Google</button>
+    <div class="auth-divider" aria-hidden="true"><span>or</span></div>
+    <button id="googleAuthButton" class="google-btn" onclick="handleGoogleAuth()">Continue with Google</button>
     <p onclick="toggleAuth()"><span id="toggleText">Don't have an account? Sign Up</span></p>
     <p id="signInError" style="color:red; display:none;">Error message here!</p>
   </div>
@@ -132,56 +133,38 @@
 <div id="tosModal">
   <div class="tos-card" role="dialog" aria-modal="true" aria-labelledby="tosTitle">
     <h3 id="tosTitle">Terms of Service</h3>
-    <div id="tosScrollContent" class="tos-scroll">TERMS OF SERVICE
-
-  Last Updated: October 15, 2026
-
-  This Terms of Service ("Terms") governs access to and use of the software, source code, documentation, design elements, algorithms, structure, and any associated materials (collectively, the "Software") provided by Divyank Goyal ("Licensor," "we," "us," or "our").
-  By accessing, using, copying, or interacting with the Software in any way, you agree to be bound by these Terms. If you do not agree, you must not use the Software.
-
-  1. Ownership
-  The Software is and shall remain the exclusive intellectual property of the Licensor. No ownership rights, title, or interest in the Software are transferred to you under these Terms.
-
-  2. License to Use
-  You are granted a limited, non-exclusive, non-transferable, and revocable license to use the Software for personal, non-commercial purposes.
-
-  3. Restrictions on Use
-  You are strictly prohibited from engaging in any of the following activities without prior written permission from the Licensor:
-  Copying, reproducing, or distributing the Software in whole or in part
-  Modifying, adapting, translating, reverse engineering, decompiling, or disassembling the Software
-  Creating derivative works based on the Software
-  Using the Software for commercial purposes without prior written permission
-  Selling, sublicensing, leasing, renting, publishing, or transferring the Software
-  The utilization of older versions of this software.
-  Removing, altering, or obscuring any proprietary notices or markings
-  Using the Software in any product, system, or service that competes with the Licensor
-
-  4. Enforcement and Remedies
-  Any violation of these Terms may result in action, including suspension of access or legal remedies where appropriate.
-  The Licensor reserves the right to pursue all available remedies under applicable law, including but not limited to injunctive relief, damages, and recovery of legal fees.
-
-  5. Termination
-  We may suspend or terminate your access to the Software if you violate these Terms.
-  Upon termination, your right to use the Software ends immediately.
-
-
-  6. Disclaimer of Warranty
-  The Software is provided "AS IS" and "AS AVAILABLE," without warranties of any kind, whether express or implied, including but not limited to warranties of merchantability, fitness for a particular purpose, or non-infringement.
-
-  7. Governing Law
-  These Terms shall be governed by and interpreted in accordance with the laws applicable in the jurisdiction of the Licensor, without regard to conflict of law principles.
-
-  8. Entire Agreement
-  These Terms represent the entire agreement regarding the Software unless superseded by a separate written agreement signed by the Licensor.
-
-  9. Basic Activity Tracking
-  To operate core account features, the app stores basic account activity metadata such as your account creation date and last login date.
-  This tracking is limited to product operation, reliability, and account security.
-
-  10. Wellness Estimates
-  Wellness scores, mood-risk estimates, burnout forecasts, trends, and suggested recovery actions are provided for general informational and self-reflection purposes only. They are estimates generated from information available in the app, including user-entered mood, sleep, hydration, productivity, gratitude, challenge, and recovery activity data. They may be incomplete, inaccurate, or out of date, and are not medical assessments, diagnoses, treatment recommendations, or a substitute for advice from a qualified healthcare professional. Do not use them to make medical decisions. If you have health concerns, seek advice from a qualified professional.
-
-  All rights reserved. Unauthorized copying, distribution, or commercial use is strictly prohibited.</div>
+    <div id="tosScrollContent" class="tos-scroll">
+      <p class="terms-document-title">TERMS OF SERVICE</p>
+      <p class="terms-last-updated"><strong>Last Updated:</strong> October 15, 2026</p>
+      <p>This Terms of Service ("Terms") governs access to and use of the software, source code, documentation, design elements, algorithms, structure, and any associated materials (collectively, the "Software") provided by Divyank Goyal ("Licensor," "we," "us," or "our").</p>
+      <p>By accessing, using, copying, or interacting with the Software in any way, you agree to be bound by these Terms. If you do not agree, you must not use the Software.</p>
+      <ol class="tos-sections">
+        <li><strong>Ownership</strong><p>The Software is and shall remain the exclusive intellectual property of the Licensor. No ownership rights, title, or interest in the Software are transferred to you under these Terms.</p></li>
+        <li><strong>License to Use</strong><p>You are granted a limited, non-exclusive, non-transferable, and revocable license to use the Software for personal, non-commercial purposes.</p></li>
+        <li>
+          <strong>Restrictions on Use</strong>
+          <p>You are strictly prohibited from engaging in any of the following activities without prior written permission from the Licensor:</p>
+          <ul>
+            <li>Copying, reproducing, or distributing the Software in whole or in part</li>
+            <li>Modifying, adapting, translating, reverse engineering, decompiling, or disassembling the Software</li>
+            <li>Creating derivative works based on the Software</li>
+            <li>Using the Software for commercial purposes without prior written permission</li>
+            <li>Selling, sublicensing, leasing, renting, publishing, or transferring the Software</li>
+            <li>The utilization of older versions of this software.</li>
+            <li>Removing, altering, or obscuring any proprietary notices or markings</li>
+            <li>Using the Software in any product, system, or service that competes with the Licensor</li>
+          </ul>
+        </li>
+        <li><strong>Enforcement and Remedies</strong><p>Any violation of these Terms may result in action, including suspension of access or legal remedies where appropriate. The Licensor reserves the right to pursue all available remedies under applicable law, including but not limited to injunctive relief, damages, and recovery of legal fees.</p></li>
+        <li><strong>Termination</strong><p>We may suspend or terminate your access to the Software if you violate these Terms. Upon termination, your right to use the Software ends immediately.</p></li>
+        <li><strong>Disclaimer of Warranty</strong><p>The Software is provided "AS IS" and "AS AVAILABLE," without warranties of any kind, whether express or implied, including but not limited to warranties of merchantability, fitness for a particular purpose, or non-infringement.</p></li>
+        <li><strong>Governing Law</strong><p>These Terms shall be governed by and interpreted in accordance with the laws applicable in the jurisdiction of the Licensor, without regard to conflict of law principles.</p></li>
+        <li><strong>Entire Agreement</strong><p>These Terms represent the entire agreement regarding the Software unless superseded by a separate written agreement signed by the Licensor.</p></li>
+        <li><strong>Basic Activity Tracking</strong><p>To operate core account features, the app stores basic account activity metadata such as your account creation date and last login date. This tracking is limited to product operation, reliability, and account security.</p></li>
+        <li><strong>Wellness Estimates</strong><p>Wellness scores, mood-risk estimates, burnout forecasts, trends, and suggested recovery actions are provided for general informational and self-reflection purposes only. They are estimates generated from information available in the app, including user-entered mood, sleep, hydration, productivity, gratitude, challenge, and recovery activity data. They may be incomplete, inaccurate, or out of date, and are not medical assessments, diagnoses, treatment recommendations, or a substitute for advice from a qualified healthcare professional. Do not use them to make medical decisions. If you have health concerns, seek advice from a qualified professional.</p></li>
+      </ol>
+      <p class="terms-closing">All rights reserved. Unauthorized copying, distribution, or commercial use is strictly prohibited.</p>
+    </div>
     <p class="tos-privacy-link">You can view our Privacy Policy <a href="https://lumevine.runs-at.dev/privacy/" target="_blank" rel="noopener noreferrer">here</a>.</p>
     <label class="tos-consent">
       <input id="tosReadCheckbox" type="checkbox">
@@ -438,7 +421,7 @@
         <select id="dailyRoutineTimeSelect" class="routine-editor-select" aria-label="Activity duration">
           <option value="">Choose a duration</option>
         </select>
-        <input id="dailyRoutineTimeInput" type="text" inputmode="numeric" autocomplete="off" maxlength="11" placeholder="HH:MM-HH:MM (e.g. 13:00-14:00)" aria-label="Custom activity duration range" hidden>
+        <input id="dailyRoutineTimeInput" type="text" inputmode="text" autocomplete="off" maxlength="11" placeholder="e.g. 7:30-8:30 or 730-830" aria-label="Custom activity duration range" hidden>
       </div>
       <p id="dailyRoutineEditorError" class="import-transfer-error" role="alert"></p>
     </div>
@@ -479,7 +462,7 @@
   <div class="import-transfer-card app-dialog-card" role="dialog" aria-modal="true" aria-labelledby="dailyRoutineDeleteTitle">
     <h3 id="dailyRoutineDeleteTitle">Delete Activity</h3>
     <p class="import-transfer-note">Choose an activity to remove. Its time will remain unallocated.</p>
-    <select id="dailyRoutineDeleteSelect" aria-label="Choose routine activity to delete">
+    <select id="dailyRoutineDeleteSelect" class="routine-editor-select" aria-label="Choose routine activity to delete">
       <option value="">Choose an activity</option>
     </select>
     <p id="dailyRoutineDeleteError" class="import-transfer-error" role="alert"></p>
@@ -490,27 +473,74 @@
   </div>
 </div>
 
+<div id="spotifyPlaylistModal" class="spotify-playlist-modal" aria-hidden="true" onclick="closeSpotifyPlaylistModal(event)">
+  <div class="import-transfer-card spotify-playlist-card" role="dialog" aria-modal="true" aria-labelledby="spotifyPlaylistTitle" onclick="event.stopPropagation()">
+    <h3 id="spotifyPlaylistTitle">Use your Spotify playlist</h3>
+    <p class="import-transfer-note">Paste a playlist link, Spotify URI, or playlist ID. The playlist must be public to play here.</p>
+    <ol class="spotify-playlist-steps">
+      <li>In Spotify, open the playlist and choose <strong>Share → Copy link</strong>.</li>
+      <li>To make it public, open the playlist menu and choose <strong>Make public</strong> (if shown).</li>
+    </ol>
+    <label class="spotify-playlist-label" for="spotifyPlaylistInput">Playlist link or code</label>
+    <input id="spotifyPlaylistInput" type="text" inputmode="url" autocomplete="off" placeholder="https://open.spotify.com/playlist/…">
+    <p id="spotifyPlaylistError" class="import-transfer-error" role="alert" hidden></p>
+    <div class="import-transfer-actions">
+      <button type="button" class="import-transfer-cancel" onclick="closeSpotifyPlaylistModal()">Cancel</button>
+      <button id="spotifyPlaylistSaveBtn" type="button" onclick="saveSpotifyPlaylist()">Save playlist</button>
+    </div>
+  </div>
+</div>
+
 <div id="uxToast">
   <span id="uxToastText"></span>
   <button id="uxToastAction" style="display:none;"></button>
 </div>
 
+<div id="clearDataLock" class="clear-data-lock" role="dialog" aria-modal="true" aria-labelledby="clearDataLockTitle" aria-describedby="clearDataLockMessage" aria-hidden="true" tabindex="-1" hidden>
+  <div class="clear-data-lock-card">
+    <span class="clear-data-lock-spinner" aria-hidden="true"></span>
+    <h2 id="clearDataLockTitle">Clearing your data</h2>
+    <p id="clearDataLockMessage">Please keep this window open while your Lumevine data is securely cleared.</p>
+  </div>
+</div>
+
 <div class="dashboard preload-shell">
 <div class="dashboard-loading" role="status" aria-live="polite" aria-atomic="true">
   <div class="dashboard-loading-card">
-    <div class="dashboard-loading-art" aria-hidden="true">
-      <span class="dashboard-loading-orbit"></span>
-      <span class="dashboard-loading-leaf dashboard-loading-leaf-one"></span>
-      <span class="dashboard-loading-leaf dashboard-loading-leaf-two"></span>
-      <span class="dashboard-loading-leaf dashboard-loading-leaf-three"></span>
-      <span class="dashboard-loading-glow"></span>
+    <div class="dashboard-loading-decor" aria-hidden="true">
+      <svg class="dashboard-loading-leaf dashboard-loading-leaf-one" viewBox="0 0 64 96">
+        <path class="dashboard-loading-leaf-shape" d="M29 91C23 78 10 68 8 52 5 35 14 18 31 5c5 11 17 14 21 29 6 19-4 40-23 57Z"/>
+        <path class="dashboard-loading-leaf-vein" d="M30 88C30 62 28 34 31 8M30 70 13 57m16 0 20-20M29 48 16 37m14-4 14-14"/>
+      </svg>
+      <svg class="dashboard-loading-leaf dashboard-loading-leaf-two" viewBox="0 0 64 96">
+        <path class="dashboard-loading-leaf-shape" d="M27 92C19 79 7 69 7 52 7 34 18 20 38 7c1 13 14 18 17 34 4 19-10 40-28 51Z"/>
+        <path class="dashboard-loading-leaf-vein" d="M28 89C29 63 31 37 37 10M29 69 11 56m20 1 19-17M32 47 17 37m17-2 12-15"/>
+      </svg>
+      <svg class="dashboard-loading-leaf dashboard-loading-leaf-three" viewBox="0 0 64 96">
+        <path class="dashboard-loading-leaf-shape" d="M34 92C25 78 14 67 11 52 8 35 15 20 34 4c3 15 14 21 17 35 4 17-3 37-17 53Z"/>
+        <path class="dashboard-loading-leaf-vein" d="M34 89C34 62 34 35 34 8M33 70 16 55m18 4 17-21M33 47 19 34m15-3 11-13"/>
+      </svg>
+      <svg class="dashboard-loading-leaf dashboard-loading-leaf-four" viewBox="0 0 64 96">
+        <path class="dashboard-loading-leaf-shape" d="M31 92C21 81 9 69 8 54 6 39 13 25 29 6c5 11 18 17 22 32 5 18-3 39-20 54Z"/>
+        <path class="dashboard-loading-leaf-vein" d="M31 89C31 63 29 36 29 10M30 70 13 57m17 1 19-19M29 48 16 38m14-4 13-16"/>
+      </svg>
+      <svg class="dashboard-loading-leaf dashboard-loading-leaf-five" viewBox="0 0 64 96">
+        <path class="dashboard-loading-leaf-shape" d="M30 92C24 79 12 70 9 55 5 37 14 20 34 5c2 14 13 20 17 34 5 18-5 38-21 53Z"/>
+        <path class="dashboard-loading-leaf-vein" d="M30 89C31 63 32 36 34 9M30 69 13 55m18 3 19-19M31 46 18 35m15-4 13-16"/>
+      </svg>
+      <svg class="dashboard-loading-leaf dashboard-loading-leaf-six" viewBox="0 0 64 96">
+        <path class="dashboard-loading-leaf-shape" d="M33 91C22 82 10 69 9 53 7 37 18 20 36 5c2 14 16 20 19 36 3 18-8 37-22 50Z"/>
+        <path class="dashboard-loading-leaf-vein" d="M33 88C34 61 35 36 36 9M32 70 13 56m20 3 19-20M33 47 19 36m15-4 13-17"/>
+      </svg>
     </div>
     <div class="dashboard-loading-copy">
       <p class="dashboard-loading-eyebrow">A LITTLE SPACE TO SETTLE IN</p>
       <h2 id="dashboardLoadingMessage">Getting your dashboard ready</h2>
-      <p class="dashboard-loading-caption">Gathering the pieces that make today yours.</p>
+      <p id="dashboardLoadingCaption" class="dashboard-loading-caption">Gathering the pieces that make today yours.</p>
     </div>
-    <div class="dashboard-loading-track" aria-hidden="true"><span></span></div>
+    <div id="dashboardLoadingTrack" class="dashboard-loading-track" role="progressbar" aria-label="Dashboard loading progress" aria-valuemin="0" aria-valuemax="100" aria-valuetext="Preparing your dashboard">
+      <span id="dashboardLoadingFill"></span>
+    </div>
   </div>
 </div>
 
@@ -628,7 +658,7 @@
 <input type="number" id="sleepInput" placeholder="Hours slept" min="0.1" step="0.1">
 <button id="sleepSaveBtn" onclick="saveSleep()">Log Sleep</button>
 <div class="input-group bedtime-input-group">
-  <input id="bedtimeTimeInput" placeholder="Bedtime (24-hour format)">
+  <input id="bedtimeTimeInput" inputmode="numeric" autocomplete="off" placeholder="Bedtime (e.g. 730 or 07:30)">
   <button id="bedtimeSetBtn" onclick="setBedtimeReminder()">Set Reminder</button>
 </div>
 <p id="bedtimeInputError" class="limit-note"></p>
@@ -652,6 +682,7 @@
 <option value="🤩 Excited">Excited</option>
 </select>
 <button id="moodSaveBtn" onclick="saveMood()">Save</button>
+<p id="moodDuplicateNotice" class="soft-note mood-duplicate-notice" role="status" aria-live="polite" hidden></p>
 <p id="moodLimitError" class="limit-note"></p>
 <p id="moodResetCountdown" class="reset-hint reset-countdown-alert"></p>
 <p id="moodFriendInsight" class="friend-card-note">Optional shared mood reflections can appear here if you choose to connect with a friend.</p>
@@ -661,10 +692,12 @@
 <!-- Water -->
 <div class="card scroll-card">
 <h2>💧 Hydration</h2>
-<p class="micro-tip">Check in with what feels right for you; a small sip is a start.</p>
-<input id="waterGoalInput" placeholder="Daily water goal">
-<button onclick="setWaterGoal()">Update Goal</button>
-<input type="number" id="waterInput" placeholder="Glasses of water" min="0.1" step="0.1">
+<p class="micro-tip">Set a personal daily goal if you like, then log your current total for today. A new log replaces the previous total.</p>
+<label class="water-goal-label" for="waterGoalInput">Daily water goal (glasses)</label>
+<input type="number" id="waterGoalInput" placeholder="For example, 8" min="0.1" step="0.1" inputmode="decimal">
+<button id="waterGoalSaveBtn" onclick="setWaterGoal()">Save Water Goal</button>
+<label class="water-goal-label" for="waterInput">Today's total (glasses)</label>
+<input type="number" id="waterInput" placeholder="Enter your total" min="0.1" step="0.1" inputmode="decimal">
 <button id="waterTrackBtn" onclick="saveWater()">Log Water</button>
 <p id="waterGoalResetCountdown" class="reset-hint reset-countdown-alert"></p>
 <p id="waterLimitError" class="limit-note"></p>
@@ -698,8 +731,12 @@
 <div class="card wellness-music-card">
 <h2>🎵 Music for a Moment</h2>
 <p class="micro-tip">Press play for a pause, a little focus, or simply a sound you enjoy.</p>
-<iframe id="wellnessMusicFrame" style="border-radius:14px" src="https://open.spotify.com/embed/playlist/7JKDTbcB00R2kwBpLRo72r" width="100%" height="190" allow="encrypted-media; autoplay" title="Wellness Music"></iframe>
-<script src="../scripts/wellness-music.js"></script>
+<iframe id="wellnessMusicFrame" style="border-radius:14px" src="https://open.spotify.com/embed/playlist/37i9dQZF1DX3rxVfibe1L0?utm_source=generator&amp;theme=0" width="100%" height="190" allow="encrypted-media; autoplay" title="Wellness Music"></iframe>
+<p id="spotifyPlaylistStatus" class="soft-note spotify-playlist-status">Playing Mood Booster by Spotify.</p>
+<div class="spotify-playlist-actions">
+  <button type="button" class="spotify-playlist-secondary" onclick="openSpotifyPlaylistModal()">Use your playlist</button>
+  <button id="spotifyPlaylistResetBtn" type="button" class="spotify-playlist-secondary" onclick="resetSpotifyPlaylist()" disabled>Reset to default</button>
+</div>
 </div>
 
 <!-- Time Traveller Mirror -->
@@ -753,12 +790,8 @@
 </div>
 <p id="wellnessStatus" class="wellness-status">Your reflection will take shape after a check-in.</p>
 <p id="wellnessScoreResetCountdown" class="reset-hint reset-countdown-alert"></p>
-<p id="wellnessReassurance" class="soft-note">A few moments of care can help today’s reflection take shape.</p>
+<p id="wellnessReassurance" class="soft-note">You don’t need a high score right now. Today’s reflection can take shape across the day, slowly and steadily.</p>
 <p id="wellnessDoNow" class="wellness-do-now"><b>A GENTLE NEXT STEP:</b> Notice what kind of support would fit your day.</p>
-<ul id="wellnessActions" class="wellness-actions">
-  <li class="wellness-secondary-task">If comfortable, try a few minutes of walking, stretching, or other accessible movement.</li>
-  <li class="wellness-secondary-task">Choose a small enjoyable activity or reach out to someone supportive if connection would feel good.</li>
-</ul>
 <p id="wellnessFriendInsight" class="friend-card-note">Optional shared wellness reflections can appear here if you choose to connect with a friend.</p>
 </div>
 
@@ -843,7 +876,6 @@
   <p>This estimate combines mood-related signals, recent recovery activity, and changes in logged sleep to offer a rough reflection of your recent recovery patterns.</p>
   <p>It is based only on information available in your account. It is not a medical assessment, diagnosis, or certainty about future wellbeing, and may be incomplete or inaccurate. It is not a substitute for professional care.</p>
 </details>
-<p id="burnoutDoNow" class="wellness-do-now burnout-do-now"><b>ONE GENTLE STEP:</b> Choose one small recovery action, if it feels helpful.</p>
 <ul id="burnoutSchedule" class="burnout-list"></ul>
 <button class="burnout-btn" onclick="applyRecoverySchedule()">Build a Gentle Recovery Plan</button>
 </div>
@@ -925,9 +957,9 @@
   (() => {
     const terms = document.getElementById("tosScrollContent");
     const legalTerms = document.getElementById("accountTermsContent");
-    if (terms && legalTerms) legalTerms.textContent = terms.textContent || "";
+    if (terms && legalTerms) legalTerms.innerHTML = terms.innerHTML;
   })();
 </script>
-<script src="../scripts/app.js?v=20261114-8"></script>
+<script src="../scripts/app.js?v=20261201-3"></script>
 </body>
 </html>

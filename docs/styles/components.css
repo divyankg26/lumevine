@@ -78,6 +78,20 @@ textarea:focus-visible{
   margin:10px 0 0;
 }
 
+#dailyChallenge{
+  line-height:1.55;
+}
+
+.daily-challenge-action{
+  display:block;
+  white-space:pre-line;
+}
+
+#dailyChallenge .daily-challenge-guidance{
+  margin-top:10px;
+  color:rgba(255,255,255,.72);
+}
+
 .status-loading,
 .status-empty{
   margin-top:10px;
@@ -608,21 +622,17 @@ textarea:focus-visible{
   opacity:.86;
 }
 
-.wellness-guidance-note a{
-  text-underline-offset:2px;
-}
-
 .day-progress{
-  --day-progress-color:#d8c8f2;
+  --day-progress-color:#cbb8f2;
   margin:0 0 16px;
 }
 
 .day-progress[data-progress-state="taking-shape"]{
-  --day-progress-color:#cbb9ef;
+  --day-progress-color:#bda4ee;
 }
 
 .day-progress[data-progress-state="steady"]{
-  --day-progress-color:#bdc9ed;
+  --day-progress-color:#b6bced;
 }
 
 .day-progress[data-progress-state="complete"]{
@@ -890,6 +900,48 @@ textarea:focus-visible{
   white-space:pre-wrap;
 }
 
+.chat-markdown-paragraph{
+  margin:0 0 .65em;
+}
+
+.chat-markdown-paragraph:last-child{
+  margin-bottom:0;
+}
+
+.chat-markdown-list{
+  margin:.25em 0 .65em;
+  padding-left:1.35em;
+}
+
+.chat-markdown-list:last-child{
+  margin-bottom:0;
+}
+
+.chat-markdown-list li + li{
+  margin-top:1em;
+}
+
+.chat-markdown-code{
+  margin:.4em 0 .65em;
+  padding:8px 10px;
+  overflow-x:auto;
+  border-radius:8px;
+  background:rgba(0,0,0,.2);
+  white-space:pre;
+}
+
+.chat-markdown-quote{
+  margin:.35em 0 .65em;
+  padding-left:10px;
+  border-left:2px solid rgba(255,255,255,.38);
+  color:rgba(255,255,255,.82);
+}
+
+.chat-text a{
+  color:var(--accent);
+  text-underline-offset:2px;
+}
+
 .chat-edit-btn{
   padding:6px 10px;
   border-radius:10px;
@@ -1080,6 +1132,11 @@ textarea:focus-visible{
 .dashboard .card::-webkit-scrollbar-track{
   background:rgba(255,255,255,.08);
   border-radius:999px;
+}
+
+.dashboard .card::-webkit-scrollbar-track-piece:start,
+.dashboard .card *::-webkit-scrollbar-track-piece:start{
+  margin-top:12px;
 }
 
 .dashboard .card::-webkit-scrollbar-thumb{

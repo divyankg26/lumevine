@@ -33,18 +33,29 @@
 html,body{
   margin:0;
   padding:0;
-  height:100%;
+  height:auto;
+  max-height:none;
   width:100%;
   font-family:'Segoe UI',sans-serif;
   color:var(--text);
   line-height:1.35;
-  scroll-behavior:smooth;
   scroll-padding-block:18px;
-  scrollbar-gutter:stable;
   background-color:#ffffff;
   background-image:linear-gradient(0deg,var(--app-bg),var(--app-bg));
-  overflow-x:hidden;
   -webkit-tap-highlight-color: transparent;
+}
+
+html{
+  min-height:100%;
+  overflow-x:clip;
+  overflow-y:visible;
+  scroll-behavior:smooth;
+}
+
+body{
+  min-height:100vh;
+  min-height:100svh;
+  overflow:visible;
 }
 
 #accountPanel,
@@ -61,6 +72,8 @@ html,body{
   }
 }
 
+html.splash-active,
+html.splash-active body,
 html.dashboard-loading-active,
 html.dashboard-loading-active body{
   overflow:hidden !important;
@@ -320,6 +333,24 @@ html.dashboard-loading-active body{
 .google-btn{
   background: rgba(255,255,255,0.28) !important;
 }
+.auth-divider{
+  display:flex;
+  align-items:center;
+  gap:12px;
+  margin:16px 0 2px;
+  color:rgba(255,255,255,.78);
+  font-size:12px;
+  font-weight:700;
+  letter-spacing:.08em;
+  text-transform:lowercase;
+}
+.auth-divider::before,
+.auth-divider::after{
+  content:"";
+  flex:1;
+  height:1px;
+  background:rgba(255,255,255,.3);
+}
 .modal-content p {margin-top: 10px; font-size: 14px; cursor: pointer;}
 
 #importTransferModal{
@@ -464,6 +495,42 @@ html.dashboard-loading-active body{
   align-items:center;
   z-index:10038;
   padding:16px;
+}
+
+#spotifyPlaylistModal{
+  display:none;
+  position:fixed;
+  inset:0;
+  background:rgba(0,0,0,.78);
+  justify-content:center;
+  align-items:center;
+  z-index:10041;
+  padding:16px;
+}
+
+.spotify-playlist-card{
+  width:min(480px, calc(100vw - 24px));
+  max-height:min(90dvh, 720px);
+  overflow:auto;
+}
+
+.spotify-playlist-steps{
+  margin:0 0 12px;
+  padding-left:20px;
+  font-size:12px;
+  line-height:1.55;
+  opacity:.94;
+}
+
+.spotify-playlist-steps li + li{
+  margin-top:6px;
+}
+
+.spotify-playlist-label{
+  display:block;
+  margin:12px 0 4px;
+  font-size:13px;
+  font-weight:700;
 }
 
 #reportRedirectConfirmModal{
@@ -997,7 +1064,8 @@ html.dashboard-loading-active body{
 }
 
 .routine-editor-card .welcome-guide-body select,
-.routine-editor-card .welcome-guide-body input{
+.routine-editor-card .welcome-guide-body input,
+.app-dialog-card .routine-editor-select{
   display:block;
   width:100%;
   max-width:100%;
@@ -1011,12 +1079,14 @@ html.dashboard-loading-active body{
   font:inherit;
 }
 
-.routine-editor-card .welcome-guide-body .routine-editor-select{
+.routine-editor-card .welcome-guide-body .routine-editor-select,
+.app-dialog-card .routine-editor-select{
   color:var(--text);
   color-scheme:dark;
 }
 
-.routine-editor-card .welcome-guide-body select option{
+.routine-editor-card .welcome-guide-body select option,
+.app-dialog-card .routine-editor-select option{
   color:#111;
   background:#fff;
 }

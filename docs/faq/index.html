@@ -589,8 +589,9 @@
             Sources:
             <a href="https://www.nccih.nih.gov/health/relaxation-techniques-what-you-need-to-know" target="_blank" rel="noopener noreferrer">NCCIH on relaxation techniques</a>,
             <a href="https://www.nimh.nih.gov/health/topics/caring-for-your-mental-health" target="_blank" rel="noopener noreferrer">NIMH on mental-health self-care</a>, and
-            <a href="https://www.who.int/news-room/fact-sheets/detail/physical-activity" target="_blank" rel="noopener noreferrer">WHO on physical activity</a>, and
-            <a href="https://www.cdc.gov/sleep/about/index.html" target="_blank" rel="noopener noreferrer">CDC on sleep</a>.
+            <a href="https://www.who.int/news-room/fact-sheets/detail/physical-activity" target="_blank" rel="noopener noreferrer">WHO on physical activity</a>,
+            <a href="https://www.cdc.gov/sleep/about/index.html" target="_blank" rel="noopener noreferrer">CDC on sleep</a>, and
+            <a href="https://www.nhs.uk/every-mind-matters/mental-wellbeing-tips/top-tips-to-improve-your-mental-wellbeing/" target="_blank" rel="noopener noreferrer">NHS Every Mind Matters on everyday mental wellbeing</a>.
           </p>
           <p>
             The app’s reflection score and personal pattern summaries describe
@@ -1126,16 +1127,67 @@
       </details>
 
       <details class="faq-item">
+        <summary>Does the AI Companion run on my device?</summary>
+        <div class="answer">
+          <p>
+            Yes. General replies are generated in your browser by an on-device
+            model in recent versions of Safari, Chrome, Firefox, and Edge. The
+            first setup downloads the model files; the browser caches them for
+            later visits, so the initial load can take longer and requires an
+            internet connection. The app uses WebGPU when available and falls
+            back to a WebAssembly CPU backend, which may be slower. If the model
+            cannot start, the built-in assistant remains available.
+          </p>
+          <p>
+            The model does not send prompts to a hosted AI inference service.
+            Runtime and model downloads come from jsDelivr and Hugging Face;
+            those asset requests may include ordinary network metadata, not your
+            chat prompts. Your conversation history is still saved to Firebase with your
+            account, as described in the
+            <a href="https://lumevine.runs-at.dev/privacy/" target="_blank" rel="noopener noreferrer">
+              Privacy Policy
+            </a>.
+          </p>
+        </div>
+      </details>
+
+      <details class="faq-item">
+        <summary>How long can an AI response be, and why might it stop early?</summary>
+        <div class="answer">
+          <p>
+            Responses can generate up to 512 tokens, but the model may finish
+            sooner. Tokens are not the same as words. If a reply ends mid-thought,
+            ask the Companion to continue from where it stopped.
+          </p>
+        </div>
+      </details>
+
+      <details class="faq-item">
+        <summary>Does the AI Companion support formatted replies?</summary>
+        <div class="answer">
+          <p>
+            Common Markdown formatting—such as bold, italics, numbered or
+            bulleted lists, quotes, code, and web links—is rendered in the chat.
+            Some less common Markdown syntax may still appear as plain text.
+          </p>
+        </div>
+      </details>
+
+      <details class="faq-item">
         <summary>What can the Lumevine AI Companion actually do?</summary>
         <div class="answer">
           <p>
             The AI Companion can chat about everyday topics, help you think
             through routines or goals, respond to casual messages, and use
-            relevant context from earlier conversations.
+            relevant context from earlier conversations. The on-device model
+            generates general replies; supported app actions are handled by
+            Lumevine's local app code.
           </p>
           <p>
-            It does not change your account, tasks, or routine for you. It can
-            make mistakes, so treat its replies as suggestions rather than facts.
+            Some supported requests can add tasks, log wellness entries, or set
+            reminders. The app confirms the result; the model itself does not
+            write account data. It can still make mistakes, so treat general
+            replies as suggestions rather than facts.
           </p>
         </div>
       </details>
@@ -1160,9 +1212,10 @@
         <summary>Why did the AI Companion give me a wrong or contradictory answer?</summary>
         <div class="answer">
           <p>
-            AI systems can misunderstand a question, overlook context,
-            produce incorrect facts, or give different answers to similar
-            questions. A fluent answer is not proof that the answer is correct.
+            The on-device model can misunderstand a question, overlook context,
+            or produce incorrect facts. Its listed knowledge cutoff is
+            mid-2024, and it is not intended for knowledge-intensive or
+            programming tasks. A fluent answer is not proof that it is correct.
           </p>
           <div class="steps">
             <ol>
@@ -1269,13 +1322,16 @@
         <summary>Why is the AI Companion not responding or taking so long?</summary>
         <div class="answer">
           <p>
-            A slow or missing response can result from a network problem,
-            a temporary service issue, a request failure, or a limit imposed
-            by the underlying service.
+            The first visit may take longer while the browser downloads the
+            on-device model. Later visits should reuse its cached files. A slow
+            or missing response can also result from a network problem, limited
+            device memory, or a model-loading failure; when loading fails, the
+            app uses its built-in assistant instead.
           </p>
           <div class="steps">
             <ol>
-              <li>Check your connection and refresh the app.</li>
+              <li>Keep the app open during the first model download and check your connection.</li>
+              <li>Refresh the app if loading stalls; a later visit may reuse the cached model.</li>
               <li>Check whether the message actually appeared in the conversation.</li>
               <li>Try a short, simple message to see whether the issue persists.</li>
               <li>Avoid repeatedly submitting the same long request while
@@ -1306,12 +1362,15 @@
         <summary>Can the AI Companion take actions in my account?</summary>
         <div class="answer">
           <p>
-            No. The AI Companion can suggest ideas and discuss your plans, but
-            it cannot add tasks, edit your routine, change settings, or log
-            wellness entries for you.
+            Some supported requests—such as adding a task, logging mood, water,
+            or sleep, and setting a reminder—are recognized and carried out by
+            Lumevine's app code. This is separate from the on-device model, which
+            generates text and does not directly write account data.
           </p>
           <p>
-            Use the relevant card or control to make changes yourself.
+            Check the reply to confirm whether an action succeeded. Unsupported
+            requests are not applied; use the relevant card or control for other
+            changes.
           </p>
         </div>
       </details>

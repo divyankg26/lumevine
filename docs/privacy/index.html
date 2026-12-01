@@ -98,7 +98,7 @@
     </nav>
     <p class="eyebrow">Lumevine · Privacy</p>
     <h1>Privacy Policy</h1>
-    <p class="updated">Effective date: November 14, 2026</p>
+    <p class="updated">Effective date: December 1, 2026</p>
 
     <div class="intro">
       <p>
@@ -155,15 +155,22 @@
       provide medical diagnosis or treatment.
     </p>
     <p>
-      <strong>Which AI provider processes conversations?</strong> Lumevine's AI
-      Companion currently uses rules-based logic built into the app. It does not
-      send your messages to an external generative-AI provider to generate
-      responses.
+      <strong>Where are AI responses generated?</strong> General AI Companion
+      responses are generated in your browser using the LFM2.5-350M-ONNX model
+      through Transformers.js. The browser may download the runtime and model
+      files from jsDelivr and Hugging Face on first use and cache them for later
+      visits. Those hosts may receive technical information needed to deliver
+      the downloads, such as your IP address and browser request metadata; the
+      downloads do not include your prompts. Your prompts are processed locally
+      by the browser; Lumevine does not send them to a hosted AI inference API.
+      If the model cannot load, the app falls back to its built-in assistant
+      logic. App actions are handled separately by Lumevine and may update data
+      stored in Firebase.
     </p>
     <p>
       <strong>Are conversations used to train AI models?</strong> No. Lumevine
       does not use your AI Companion conversations to train AI models or send
-      them to an AI model provider for training. Conversation history may be
+      them to a model provider for training. Conversation history may still be
       stored in Firebase with your account so the app can display it and provide
       chat features.
     </p>
@@ -172,8 +179,10 @@
     <p>
       Lumevine does not sell your personal information. Information may be
       processed by service providers needed to run the app, including Google
-      Firebase services for authentication and cloud data storage. Friend-related
-      information is used to provide the friend features you choose to use.
+      Firebase services for authentication and cloud data storage, and jsDelivr
+      and Hugging Face for the on-device AI runtime and model downloads.
+      Friend-related information is used to provide the friend features you
+      choose to use.
     </p>
     <p>
       The app includes an embedded Spotify player. If you use it, Spotify may
