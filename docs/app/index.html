@@ -29,7 +29,7 @@
 
 <link rel="stylesheet" href="../styles/base.css?v=20261202-1">
 <link rel="stylesheet" href="../styles/layout.css?v=20261201-2">
-<link rel="stylesheet" href="../styles/components.css?v=20261201-3">
+<link rel="stylesheet" href="../styles/components.css?v=20261201-4">
 <link rel="stylesheet" href="../styles/responsive.css?v=20261202-1">
 </head>
 <body>
@@ -253,7 +253,7 @@
     </div>
     <div class="account-transfer-box">
       <h4 style="margin:0 0 8px;font-size:15px;color:#fff;">AI Memory</h4>
-      <p class="export-note" style="margin-top:0;text-align:left;">Review and edit the details Lumevine’s AI remembers to personalize your conversations and suggestions.</p>
+      <p class="export-note" style="margin-top:0;text-align:left;">Review saved details used by Lumevine’s built-in rule-based (offline) assistant—not the on-device ONNX model. Memory is saved to your account and shared across your devices.</p>
       <button id="editAiMemoryBtn" type="button">Edit AI Memory</button>
     </div>
   </div>
@@ -380,9 +380,9 @@
 </div>
 
 <div id="aiProfileEditorModal" class="app-dialog-modal ai-profile-editor-modal" aria-hidden="true">
-  <div class="import-transfer-card ai-profile-editor-card" role="dialog" aria-modal="true" aria-labelledby="aiProfileEditorTitle" aria-describedby="aiProfileEditorNote">
+  <div class="import-transfer-card ai-profile-editor-card" role="dialog" aria-modal="true" aria-labelledby="aiProfileEditorTitle" aria-describedby="aiProfileEditorNote" onclick="event.stopPropagation()">
     <h3 id="aiProfileEditorTitle">Edit saved AI memory</h3>
-    <p id="aiProfileEditorNote" class="import-transfer-note">Edit what Lumevine remembers about you. Use one detail per line; leave a section empty to remove those details. A preferred name can contain one entry.</p>
+    <p id="aiProfileEditorNote" class="import-transfer-note">This saved memory is used by Lumevine’s built-in rule-based (offline) assistant, not the on-device ONNX model. It is saved to your account so it can be available across devices. Use one detail per line; leave a section empty to remove those details. A preferred name can contain one entry.</p>
     <div class="ai-profile-editor-fields">
       <label><span>Preferred name</span><textarea data-ai-profile-field="preferredNames" rows="1" placeholder="One name"></textarea></label>
       <label><span>Goals</span><textarea data-ai-profile-field="goals" rows="2"></textarea></label>
@@ -960,6 +960,6 @@
     if (terms && legalTerms) legalTerms.innerHTML = terms.innerHTML;
   })();
 </script>
-<script src="../scripts/app.js?v=20261201-3"></script>
+<script src="../scripts/app.js?v=20261201-4"></script>
 </body>
 </html>

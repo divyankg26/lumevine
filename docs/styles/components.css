@@ -895,7 +895,7 @@ textarea:focus-visible{
 
 .chat-text{
   font-size:14px;
-  line-height:1.45;
+  line-height:1.75;
   word-break:break-word;
   white-space:pre-wrap;
 }
