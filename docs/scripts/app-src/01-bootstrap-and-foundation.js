@@ -1449,6 +1449,7 @@ let clearDataLockInertState = [];
 let clearDataLockPreviousFocus = null;
 let dashboardLoadingMessageTimer = null;
 let dashboardLoadingMessageSequenceActive = false;
+let clearAllDataInProgress = false;
 let dashboardLoadingMessageIndex = 0;
 const dashboardLoadingMessages = [
   { text: "Getting your dashboard ready", durationMs: 2400 },
@@ -1532,6 +1533,8 @@ const startupReportResetCountdown = document.getElementById("startupReportResetC
 
 const appDialogQueue = [];
 let activeAppDialog = null;
+let appDialogClosing = false;
+let appDialogCloseTimer = null;
 
 function showAppDialog(message, options = {}) {
   const type = ["alert", "confirm", "prompt"].includes(options.type) ? options.type : "alert";
@@ -1563,7 +1566,7 @@ function showAppDialog(message, options = {}) {
 }
 
 function presentNextAppDialog() {
-  if (activeAppDialog || !appDialogQueue.length || !appDialogModal) return;
+  if (activeAppDialog || appDialogClosing || !appDialogQueue.length || !appDialogModal) return;
   activeAppDialog = appDialogQueue.shift();
   appDialogTitle.textContent = activeAppDialog.title;
   appDialogModal.dataset.variant = activeAppDialog.variant;
@@ -1582,8 +1585,10 @@ function presentNextAppDialog() {
         section.appendChild(heading);
       }
       if (text) {
-        if (label) section.appendChild(document.createTextNode(" "));
-        section.appendChild(document.createTextNode(text));
+        const detail = document.createElement("span");
+        detail.className = "app-dialog-section-text";
+        detail.textContent = text;
+        section.appendChild(detail);
       }
       appDialogMessage.appendChild(section);
     });
@@ -1599,6 +1604,7 @@ function presentNextAppDialog() {
   } else {
     appDialogInput.removeAttribute("maxlength");
   }
+  appDialogModal.classList.remove("is-closing");
   appDialogInput.hidden = activeAppDialog.type !== "prompt";
   appDialogCancelBtn.hidden = activeAppDialog.type === "alert";
   appDialogCancelBtn.textContent = activeAppDialog.cancelText;
@@ -1607,6 +1613,18 @@ function presentNextAppDialog() {
   appDialogModal.setAttribute("aria-hidden", "false");
   ensureAppBackGuardState("app-dialog", true);
   (activeAppDialog.type === "prompt" ? appDialogInput : appDialogConfirmBtn).focus();
+}
+
+function finishAppDialogClose() {
+  if (!appDialogClosing) return;
+  if (appDialogCloseTimer) {
+    clearTimeout(appDialogCloseTimer);
+    appDialogCloseTimer = null;
+  }
+  appDialogClosing = false;
+  appDialogModal.classList.remove("is-closing");
+  appDialogModal.style.display = "none";
+  queueMicrotask(presentNextAppDialog);
 }
 
 function closeAppDialog(confirmed = false) {
@@ -1634,10 +1652,11 @@ function closeAppDialog(confirmed = false) {
     ? (confirmed ? promptValue : null)
     : dialog.type === "confirm" ? !!confirmed : true;
   activeAppDialog = null;
-  appDialogModal.style.display = "none";
+  appDialogClosing = true;
+  appDialogModal.classList.add("is-closing");
   appDialogModal.setAttribute("aria-hidden", "true");
   dialog.resolve(result);
-  queueMicrotask(presentNextAppDialog);
+  appDialogCloseTimer = setTimeout(finishAppDialogClose, 240);
   return true;
 }
 
@@ -1667,6 +1686,11 @@ function appPrompt(message, defaultValue = "", options = {}) {
 appDialogConfirmBtn?.addEventListener("click", () => closeAppDialog(true));
 appDialogCancelBtn?.addEventListener("click", () => closeAppDialog(false));
 appDialogModal?.addEventListener("keydown", appDialogKeydown);
+appDialogModal?.addEventListener("animationend", (event) => {
+  if (event.target === appDialogModal && event.animationName === "appDialogBackdropOut") {
+    finishAppDialogClose();
+  }
+});
 appDialogInput?.addEventListener("input", () => {
   if (activeAppDialog?.inputFormat !== "bedtime") return;
   appDialogMessage.textContent = activeAppDialog.initialMessage;
@@ -2342,6 +2366,7 @@ if (reminderUnit) {
 
 if (bedtimeTimeInput) {
   bedtimeTimeInput.addEventListener("input", () => {
+    formatBedtimeInputAsYouType(bedtimeTimeInput);
     bedtimeInputTouchedSinceSync = true;
     if (bedtimeInputError) {
       bedtimeInputError.innerText = "";
@@ -2424,51 +2449,74 @@ async function clearAllAccountData() {
     await appAlert("Please sign in first.");
     return;
   }
+  if (clearAllDataInProgress) {
+    showToast("Data clearing is already in progress.");
+    return;
+  }
 
-  const warningOne = await appConfirm("", {
-    title: "Review before clearing",
-    eyebrow: "SECURE DATA CLEAR · STEP 1 OF 2",
-    confirmText: "Continue",
-    cancelText: "Keep my data",
-    variant: "destructive",
-    sections: [
-      {
-        label: "This action cannot be undone.",
-        text: "Review what will be removed before continuing."
-      },
-      {
-        label: "Will be deleted",
-        text: "Your logs, routines, reminders, AI chats and saved AI memory, challenges, insights, streaks, friends, and friend requests."
-      },
-      {
-        label: "Will be kept",
-        text: "Your account stays signed in. Daily usage limits are not reset."
-      }
-    ]
-  });
-  if (!warningOne) return;
-
-  const warningTwo = await appConfirm("", {
-    title: "Permanently clear your data?",
-    eyebrow: "FINAL CONFIRMATION · STEP 2 OF 2",
-    confirmText: "Clear all data",
-    cancelText: "Cancel",
-    variant: "destructive",
-    sections: [
-      {
-        label: "This is the final step.",
-        text: "Your app data and social links will be permanently deleted and cannot be restored."
-      },
-      {
-        label: "Your account remains active.",
-        text: "You will stay signed in, and your daily usage limits will be preserved."
-      }
-    ]
-  });
-  if (!warningTwo) return;
-
-  const pendingToastId = showPendingToast("Hang on, clearing data...");
+  clearAllDataInProgress = true;
   try {
+    const warningOne = await appConfirm("", {
+      title: "Review before clearing",
+      eyebrow: "SECURE DATA CLEAR · STEP 1 OF 3",
+      confirmText: "Continue",
+      cancelText: "Keep my data",
+      variant: "destructive",
+      sections: [
+        {
+          label: "This action cannot be undone.",
+          text: "Review what will be removed before continuing."
+        },
+        {
+          label: "Will be deleted",
+          text: "Your logs, routines, reminders, AI chats and saved AI memory, challenges, insights, streaks, friends, and friend requests."
+        },
+        {
+          label: "Will be kept",
+          text: "Your account stays signed in. Daily usage limits are not reset."
+        }
+      ]
+    });
+    if (!warningOne) return;
+
+    const warningTwo = await appConfirm("", {
+      title: "Permanently clear your data?",
+      eyebrow: "CONFIRMATION · STEP 2 OF 3",
+      confirmText: "Clear all data",
+      cancelText: "Cancel",
+      variant: "destructive",
+      sections: [
+        {
+          label: "This is the final step.",
+          text: "Your app data and social links will be permanently deleted and cannot be restored."
+        },
+        {
+          label: "Your account remains active.",
+          text: "You will stay signed in, and your daily usage limits will be preserved."
+        }
+      ]
+    });
+    if (!warningTwo) return;
+
+    const typedConfirmation = await appPrompt(
+      "Type delete exactly in lowercase to permanently clear your data.",
+      "",
+      {
+        title: "Type delete to confirm",
+        eyebrow: "FINAL CONFIRMATION · STEP 3 OF 3",
+        confirmText: "Delete all data",
+        cancelText: "Cancel",
+        variant: "destructive"
+      }
+    );
+    if (typedConfirmation !== "delete") {
+      if (typedConfirmation !== null) {
+        await appAlert("Confirmation did not match. Your data was not cleared.");
+      }
+      return;
+    }
+
+    if (clearDataBtn) clearDataBtn.disabled = true;
     setClearDataLock(true);
     const previousChallengeText = String(currentChallengeText || "");
     await syncServerClock(user.uid);
@@ -2799,7 +2847,8 @@ async function clearAllAccountData() {
     notifyFirestoreError(err);
   } finally {
     setClearDataLock(false);
-    clearPendingToast(pendingToastId);
+    clearAllDataInProgress = false;
+    updateClearDataButtonState();
   }
 }
 

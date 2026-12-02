@@ -1807,6 +1807,8 @@ function updateWellnessScore() {
   renderWellnessCardSuggestions(suggestions, { rotate: rotateForNewLog });
 }
 
+const UNLOGGED_WATER_RISK_POINTS = 12;
+
 function getCrashRiskSnapshot() {
   const todayKey = getTodayKey();
 
@@ -1871,7 +1873,7 @@ function getCrashRiskSnapshot() {
   }
 
   if (!hasWaterLoggedToday) {
-    risk += 6;
+    risk += UNLOGGED_WATER_RISK_POINTS;
     reasons.push("Water not logged yet");
   } else {
     const hydrationRisk = Math.round((1 - waterRatio) * 25);

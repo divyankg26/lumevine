@@ -1413,6 +1413,26 @@ function normalizeBedtimeTimeText(value) {
   return minutePart.length ? `${hourPart}:${minutePart}` : `${hourPart}:`;
 }
 
+function formatBedtimeInputAsYouType(input) {
+  if (!input) return;
+  const raw = String(input.value || "");
+  const formatted = normalizeBedtimeTimeText(raw);
+  if (formatted === raw) return;
+
+  const selectionStart = Number.isInteger(input.selectionStart) ? input.selectionStart : raw.length;
+  const digitsBeforeCaret = raw.slice(0, selectionStart).replace(/\D/g, "").length;
+  input.value = formatted;
+
+  if (typeof input.setSelectionRange !== "function") return;
+  let nextCaret = 0;
+  let seenDigits = 0;
+  while (nextCaret < formatted.length && seenDigits < digitsBeforeCaret) {
+    if (/\d/.test(formatted[nextCaret])) seenDigits += 1;
+    nextCaret += 1;
+  }
+  input.setSelectionRange(nextCaret, nextCaret);
+}
+
 function parseBedtimeInput(timeText, meridiemValue = "") {
   const safeTime = normalizeBedtimeTimeText(timeText);
   const legacyMeridiem = normalizeBedtimeMeridiem(meridiemValue);

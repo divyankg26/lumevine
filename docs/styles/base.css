@@ -120,6 +120,14 @@ html.dashboard-loading-active body{
   to{opacity:1;transform:translateY(0) scale(1)}
 }
 
+@keyframes appDialogBackdropOut{
+  to{opacity:0}
+}
+
+@keyframes appDialogCardOut{
+  to{opacity:0;transform:translateY(6px) scale(.985)}
+}
+
 @keyframes panelIn{
   from{opacity:0;transform:translate(-50%,-48%) scale(.98)}
   to{opacity:1;transform:translate(-50%,-50%) scale(1)}
@@ -412,6 +420,22 @@ html.dashboard-loading-active body{
   animation:modalIn var(--motion-medium) var(--ease-gentle);
 }
 
+.app-dialog-modal.is-closing{
+  pointer-events:none;
+  animation:appDialogBackdropOut 160ms ease-in forwards;
+}
+
+.app-dialog-modal.is-closing .app-dialog-card{
+  animation:appDialogCardOut 160ms ease-in forwards;
+}
+
+@media (prefers-reduced-motion: reduce){
+  .app-dialog-modal.is-closing,
+  .app-dialog-modal.is-closing .app-dialog-card{
+    animation-duration:1ms;
+  }
+}
+
 .app-dialog-card .import-transfer-note{
   white-space:pre-wrap;
   overflow-wrap:anywhere;
@@ -460,6 +484,11 @@ html.dashboard-loading-active body{
   margin-bottom:3px;
   color:#fff;
   font-size:14px;
+}
+
+.app-dialog-section-text{
+  display:block;
+  padding-left:12px;
 }
 
 .app-dialog-modal[data-variant="destructive"] .app-dialog-eyebrow{

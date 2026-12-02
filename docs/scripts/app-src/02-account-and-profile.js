@@ -1222,12 +1222,7 @@ async function editAccountDisplayName() {
     return;
   }
 
-  const refreshedCooldownRemaining = await getDisplayNameEditCooldownRemainingFromProfile(user.uid, true);
-  if (refreshedCooldownRemaining > 0) {
-    startDisplayNameEditCooldown(refreshedCooldownRemaining);
-    setAccountDisplayNameError(`Display name can be changed again in ${formatDisplayNameCooldownClock(refreshedCooldownRemaining)}.`);
-    return;
-  }
+  const cooldownCheck = getDisplayNameEditCooldownRemainingFromProfile(user.uid, true);
 
   const currentDisplayName = normalizeDisplayNameValue(accountDisplayName?.innerText || user.displayName || "")
     || "";
@@ -1240,6 +1235,13 @@ async function editAccountDisplayName() {
       { title: "Edit display name", confirmText: "Save" }
     );
     if (nextRaw === null) return;
+
+    const refreshedCooldownRemaining = await cooldownCheck;
+    if (refreshedCooldownRemaining > 0) {
+      startDisplayNameEditCooldown(refreshedCooldownRemaining);
+      setAccountDisplayNameError(`Display name can be changed again in ${formatDisplayNameCooldownClock(refreshedCooldownRemaining)}.`);
+      return;
+    }
 
     const nextTrimmed = String(nextRaw || "").trim();
     if (!nextTrimmed) {
@@ -1600,12 +1602,12 @@ function getMoodStateMeta(moodValue) {
 
   return {
     logged: true,
-    label: "Low",
-    score: 2,
-    wellnessFactor: 0.3,
-    crashRisk: 24,
-    burnoutBoost: 10,
-    riskReason: "Low mood detected"
+    label: "Unrecognized",
+    score: 0,
+    wellnessFactor: 0,
+    crashRisk: 0,
+    burnoutBoost: 0,
+    riskReason: ""
   };
 }
 
