@@ -1,11 +1,29 @@
 # Release Notes:
 
-- Fixed the popup closing while you edit. Clarified that saved memory is used by the built-in rule-based assistant, not the ONNX model.
+- AI response formatting: Gratitude confirmations and other action/status messages are separated onto their own lines for easier reading.
 
-- The on-device model can now use your saved preferred name. No other saved AI Memory details are passed to it.
+- Wellness score: AI-reported scores now match the score shown in the app.
 
-- Removed the leaf icon and “AI:” / “You:” labels from messages.
+- Water tracking: Improved spacing between labels, fields, and actions. Water buttons are now full-width and compact.
 
--  The typing dot now follows the text as it appears, and replies reveal slightly faster.
+- Routine generation: Generated routines start in the morning instead of at the current time.
 
-- Added spacing around recipe sections such as Ingredients and Instructions, improved paragraph spacing for longer answers, and increased chat line spacing.
+- Clear All Data: Improved the confirmation dialog’s spacing and readability, along with the secure-clearing screen’s status presentation.
+
+- Google sign-in: The button consistently says Continue with Google in both sign-in and sign-up.
+
+- Dashboard loading: The normal dashboard loading phase appears before AI loading, without the progress bar briefly filling and resetting.
+
+- Daily challenges: Expanded the streak challenge pool to 104 prompts across 13 categories, with category rotation to avoid back-to-back similar challenge types.
+
+- Clear AI chat: Clears conversation context while preserving saved AI Memory. The FAQ explains the distinction.
+
+- AI memory FAQ: Clarifies that memory commands are for the built-in assistant, not the ONNX model.
+
+- Account links: Replaced phone-rendered arrow glyphs on FAQ/About links with SVG arrows.
+
+- AI loading: Added blue, determinate progress with file counts and activity labels. Cached files are identified as loading rather than downloading. Loading continues when you switch tabs, and the progress bar stays continuous through the dashboard-to-AI transition.
+
+- Offline AI: Added clearer offline-specific errors and an Offline AI badge. ONNX reloads in the background after reconnecting and takes over only when ready.
+
+- Loading screen: Replaced the scattered falling leaves with a simpler sprout design and cleaner loading card.
