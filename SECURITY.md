@@ -10,6 +10,7 @@ Lumevine currently supports the following versions:
 
 | Version | Supported          |
 | ------- | ------------------ |
+| 15.3    | :white_check_mark: |
 | 15.2.2  | :white_check_mark: |
 | 15.2.1  | :white_check_mark: |
 | 15.2    | :white_check_mark: |
