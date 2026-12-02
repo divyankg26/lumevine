@@ -1,29 +1,41 @@
 # Release Notes:
 
-- AI response formatting: Gratitude confirmations and other action/status messages are separated onto their own lines for easier reading.
+**AI accuracy and context**
 
-- Wellness score: AI-reported scores now match the score shown in the app.
+- Stopped unsolicited tracker updates from being appended to unrelated replies. Missing mood, sleep, water, or gratitude logs are treated as **unknown**, not as negative states.
 
-- Water tracking: Improved spacing between labels, fields, and actions. Water buttons are now full-width and compact.
+- Prevented the AI from reporting a wellness score before it has been reflected for the day.
 
-- Routine generation: Generated routines start in the morning instead of at the current time.
+- Improved topic relevance and chat formatting, including clearer paragraphs and spacing for status fields and lists.
 
-- Clear All Data: Improved the confirmation dialog’s spacing and readability, along with the secure-clearing screen’s status presentation.
+- Clearing AI chats now clears short-term conversation context while preserving saved AI Memory. The FAQ distinguishes the built-in assistant’s memory commands from what the ONNX model can access.
 
-- Google sign-in: The button consistently says Continue with Google in both sign-in and sign-up.
+**On-device AI and loading**
 
-- Dashboard loading: The normal dashboard loading phase appears before AI loading, without the progress bar briefly filling and resetting.
+- Added automatic on-device ONNX AI loading, with WebGPU/WASM fallback and Offline AI when the model cannot load.
 
-- Daily challenges: Expanded the streak challenge pool to 104 prompts across 13 categories, with category rotation to avoid back-to-back similar challenge types.
+- Added an Offline AI badge, specific offline guidance, and background reload after connectivity returns; ONNX takes over when ready.
 
-- Clear AI chat: Clears conversation context while preserving saved AI Memory. The FAQ explains the distinction.
+- Refined the shared loading bar to show dashboard loading before AI loading, with clearer file/download/cache status and progress.
 
-- AI memory FAQ: Clarifies that memory commands are for the built-in assistant, not the ONNX model.
+- Improved response length and Markdown rendering, and updated the FAQ and privacy information for local inference and model downloads.
 
-- Account links: Replaced phone-rendered arrow glyphs on FAQ/About links with SVG arrows.
+**Wellness and daily routines**
 
-- AI loading: Added blue, determinate progress with file counts and activity labels. Cached files are identified as loading rather than downloading. Loading continues when you switch tabs, and the progress bar stays continuous through the dashboard-to-AI transition.
+- Logging water now affects Wellness and recovery estimates; six glasses against the default goal no longer matches the unlogged-water risk penalty.
 
-- Offline AI: Added clearer offline-specific errors and an Offline AI badge. ONNX reloads in the background after reconnecting and takes over only when ready.
+- Fixed bedtime entry to show the colon as you type—for example, `2200` becomes `22:00`.
 
-- Loading screen: Replaced the scattered falling leaves with a simpler sprout design and cleaner loading card.
+- Improved water tracker spacing and button sizing, and corrected generated routines that started in the afternoon instead of the morning.
+
+- Expanded challenges into 13 rotating categories with a larger pool, reducing repeated category types.
+
+**Account, dialogs, and site polish**
+
+- Kept the Google button label consistent as “Continue with Google” in sign-in and sign-up.
+
+- Made the display-name prompt open immediately while its cooldown check runs, and added a subtle close animation to shared dialogs.
+
+- Improved Clear All Data confirmation hierarchy and text indentation; it now requires typing exact lowercase `delete` before proceeding.
+
+- Replaced text-glyph arrows with animated SVGs for About, Privacy, and FAQ links on the landing page.
