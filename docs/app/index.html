@@ -27,9 +27,9 @@
   }());
 </script>
 
-<link rel="stylesheet" href="../styles/base.css?v=20261202-1">
-<link rel="stylesheet" href="../styles/layout.css?v=20261201-2">
-<link rel="stylesheet" href="../styles/components.css?v=20261201-4">
+<link rel="stylesheet" href="../styles/base.css?v=20261202-3">
+<link rel="stylesheet" href="../styles/layout.css?v=20261202-7">
+<link rel="stylesheet" href="../styles/components.css?v=20261202-1">
 <link rel="stylesheet" href="../styles/responsive.css?v=20261202-1">
 </head>
 <body>
@@ -281,12 +281,16 @@
         <a class="account-help-link" href="https://lumevine.runs-at.dev/faq/" target="_blank" rel="noopener noreferrer">
           <span class="account-help-link-icon" aria-hidden="true">?</span>
           <span>Visit FAQ</span>
-          <span class="account-help-link-arrow" aria-hidden="true">↗</span>
+          <svg class="account-help-link-arrow" aria-hidden="true" focusable="false" viewBox="0 0 16 16">
+            <path d="M4 12 12 4M5 4h7v7" />
+          </svg>
         </a>
         <a class="account-help-link" href="https://lumevine.runs-at.dev/about/" target="_blank" rel="noopener noreferrer">
           <span class="account-help-link-icon" aria-hidden="true">i</span>
           <span>About Us</span>
-          <span class="account-help-link-arrow" aria-hidden="true">↗</span>
+          <svg class="account-help-link-arrow" aria-hidden="true" focusable="false" viewBox="0 0 16 16">
+            <path d="M4 12 12 4M5 4h7v7" />
+          </svg>
         </a>
       </div>
       <p class="export-note" style="margin-top:0;text-align:left;">Browse answers to common questions or learn more about Lumevine.</p>
@@ -369,8 +373,9 @@
 
 <div id="appDialogModal" class="app-dialog-modal" aria-hidden="true">
   <div class="import-transfer-card app-dialog-card" role="dialog" aria-modal="true" aria-labelledby="appDialogTitle" aria-describedby="appDialogMessage">
+    <p id="appDialogEyebrow" class="app-dialog-eyebrow" hidden></p>
     <h3 id="appDialogTitle">Notice</h3>
-    <p id="appDialogMessage" class="import-transfer-note"></p>
+    <div id="appDialogMessage" class="import-transfer-note"></div>
     <input id="appDialogInput" type="text" autocomplete="off" hidden>
     <div class="import-transfer-actions">
       <button id="appDialogCancelBtn" type="button" class="import-transfer-cancel">Cancel</button>
@@ -497,46 +502,34 @@
 </div>
 
 <div id="clearDataLock" class="clear-data-lock" role="dialog" aria-modal="true" aria-labelledby="clearDataLockTitle" aria-describedby="clearDataLockMessage" aria-hidden="true" tabindex="-1" hidden>
-  <div class="clear-data-lock-card">
-    <span class="clear-data-lock-spinner" aria-hidden="true"></span>
-    <h2 id="clearDataLockTitle">Clearing your data</h2>
-    <p id="clearDataLockMessage">Please keep this window open while your Lumevine data is securely cleared.</p>
+  <div class="clear-data-lock-card" aria-busy="true">
+    <div class="clear-data-lock-heading">
+      <span class="clear-data-lock-spinner" aria-hidden="true"></span>
+      <div>
+        <p class="clear-data-lock-eyebrow">SECURE DATA CLEAR</p>
+        <h2 id="clearDataLockTitle">Clearing your data</h2>
+      </div>
+    </div>
+    <div class="clear-data-lock-progress" role="progressbar" aria-label="Clearing account data"></div>
+    <p id="clearDataLockMessage"><strong>Please keep this window open.</strong> Lumevine is removing app data and social links. Your account stays signed in, and daily usage limits are preserved.</p>
   </div>
 </div>
 
 <div class="dashboard preload-shell">
 <div class="dashboard-loading" role="status" aria-live="polite" aria-atomic="true">
   <div class="dashboard-loading-card">
-    <div class="dashboard-loading-decor" aria-hidden="true">
-      <svg class="dashboard-loading-leaf dashboard-loading-leaf-one" viewBox="0 0 64 96">
-        <path class="dashboard-loading-leaf-shape" d="M29 91C23 78 10 68 8 52 5 35 14 18 31 5c5 11 17 14 21 29 6 19-4 40-23 57Z"/>
-        <path class="dashboard-loading-leaf-vein" d="M30 88C30 62 28 34 31 8M30 70 13 57m16 0 20-20M29 48 16 37m14-4 14-14"/>
-      </svg>
-      <svg class="dashboard-loading-leaf dashboard-loading-leaf-two" viewBox="0 0 64 96">
-        <path class="dashboard-loading-leaf-shape" d="M27 92C19 79 7 69 7 52 7 34 18 20 38 7c1 13 14 18 17 34 4 19-10 40-28 51Z"/>
-        <path class="dashboard-loading-leaf-vein" d="M28 89C29 63 31 37 37 10M29 69 11 56m20 1 19-17M32 47 17 37m17-2 12-15"/>
-      </svg>
-      <svg class="dashboard-loading-leaf dashboard-loading-leaf-three" viewBox="0 0 64 96">
-        <path class="dashboard-loading-leaf-shape" d="M34 92C25 78 14 67 11 52 8 35 15 20 34 4c3 15 14 21 17 35 4 17-3 37-17 53Z"/>
-        <path class="dashboard-loading-leaf-vein" d="M34 89C34 62 34 35 34 8M33 70 16 55m18 4 17-21M33 47 19 34m15-3 11-13"/>
-      </svg>
-      <svg class="dashboard-loading-leaf dashboard-loading-leaf-four" viewBox="0 0 64 96">
-        <path class="dashboard-loading-leaf-shape" d="M31 92C21 81 9 69 8 54 6 39 13 25 29 6c5 11 18 17 22 32 5 18-3 39-20 54Z"/>
-        <path class="dashboard-loading-leaf-vein" d="M31 89C31 63 29 36 29 10M30 70 13 57m17 1 19-19M29 48 16 38m14-4 13-16"/>
-      </svg>
-      <svg class="dashboard-loading-leaf dashboard-loading-leaf-five" viewBox="0 0 64 96">
-        <path class="dashboard-loading-leaf-shape" d="M30 92C24 79 12 70 9 55 5 37 14 20 34 5c2 14 13 20 17 34 5 18-5 38-21 53Z"/>
-        <path class="dashboard-loading-leaf-vein" d="M30 89C31 63 32 36 34 9M30 69 13 55m18 3 19-19M31 46 18 35m15-4 13-16"/>
-      </svg>
-      <svg class="dashboard-loading-leaf dashboard-loading-leaf-six" viewBox="0 0 64 96">
-        <path class="dashboard-loading-leaf-shape" d="M33 91C22 82 10 69 9 53 7 37 18 20 36 5c2 14 16 20 19 36 3 18-8 37-22 50Z"/>
-        <path class="dashboard-loading-leaf-vein" d="M33 88C34 61 35 36 36 9M32 70 13 56m20 3 19-20M33 47 19 36m15-4 13-17"/>
+    <div class="dashboard-loading-mark" aria-hidden="true">
+      <svg viewBox="0 0 72 72" focusable="false">
+        <path class="dashboard-loading-stem" d="M36 58V35"/>
+        <path class="dashboard-loading-sprout-leaf dashboard-loading-sprout-leaf-one" d="M36 42C23 42 17 34 17 23c12 0 19 7 19 19Z"/>
+        <path class="dashboard-loading-sprout-leaf dashboard-loading-sprout-leaf-two" d="M36 34c0-12 8-20 20-20 0 12-8 20-20 20Z"/>
+        <path class="dashboard-loading-stem" d="M27 58h18"/>
       </svg>
     </div>
     <div class="dashboard-loading-copy">
       <p class="dashboard-loading-eyebrow">A LITTLE SPACE TO SETTLE IN</p>
       <h2 id="dashboardLoadingMessage">Getting your dashboard ready</h2>
-      <p id="dashboardLoadingCaption" class="dashboard-loading-caption">Gathering the pieces that make today yours.</p>
+      <p id="dashboardLoadingCaption" class="dashboard-loading-caption" aria-live="polite" aria-atomic="true">Gathering the pieces that make today yours.</p>
     </div>
     <div id="dashboardLoadingTrack" class="dashboard-loading-track" role="progressbar" aria-label="Dashboard loading progress" aria-valuemin="0" aria-valuemax="100" aria-valuetext="Preparing your dashboard">
       <span id="dashboardLoadingFill"></span>
@@ -603,7 +596,10 @@
 <!-- AI Companion -->
 <div class="card scroll-card ai-companion-card">
 <div class="ai-header-row">
-<h2>🤖 AI Companion</h2>
+<div class="ai-header-title">
+  <h2>🤖 AI Companion</h2>
+  <span id="aiOfflineBadge" class="ai-offline-badge" hidden>Offline AI</span>
+</div>
 <button id="aiClearBtn" class="ai-clear-btn" onclick="clearAiChats()">Clear</button>
 </div>
 <p class="micro-tip">Bring whatever is on your mind; a little context can help me support you.</p>
@@ -693,12 +689,16 @@
 <div class="card scroll-card">
 <h2>💧 Hydration</h2>
 <p class="micro-tip">Set a personal daily goal if you like, then log your current total for today. A new log replaces the previous total.</p>
+<div class="water-field-group">
 <label class="water-goal-label" for="waterGoalInput">Daily water goal (glasses)</label>
 <input type="number" id="waterGoalInput" placeholder="For example, 8" min="0.1" step="0.1" inputmode="decimal">
 <button id="waterGoalSaveBtn" onclick="setWaterGoal()">Save Water Goal</button>
+</div>
+<div class="water-field-group">
 <label class="water-goal-label" for="waterInput">Today's total (glasses)</label>
 <input type="number" id="waterInput" placeholder="Enter your total" min="0.1" step="0.1" inputmode="decimal">
 <button id="waterTrackBtn" onclick="saveWater()">Log Water</button>
+</div>
 <p id="waterGoalResetCountdown" class="reset-hint reset-countdown-alert"></p>
 <p id="waterLimitError" class="limit-note"></p>
 <button id="waterClearBtn" class="water-clear-btn" onclick="clearWaterData()">Clear Water Logs &amp; Goal</button>
@@ -960,6 +960,6 @@
     if (terms && legalTerms) legalTerms.innerHTML = terms.innerHTML;
   })();
 </script>
-<script src="../scripts/app.js?v=20261201-4"></script>
+<script src="../scripts/app.js?v=20261202-10"></script>
 </body>
 </html>

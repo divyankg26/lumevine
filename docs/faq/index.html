@@ -1104,24 +1104,35 @@
         <summary>What can AI memory remember?</summary>
         <div class="answer">
           <p>
-            Lumevine saves a personal AI profile in your Firebase account. It can
-            remember goals, recurring challenges, preferences, interests, useful
-            context you share about your life, progress, and recent conversation topics.
-            The profile is updated as you chat and helps tailor suggestions over time.
+            Lumevine saves a separate AI Memory profile in your Firebase account.
+            The built-in offline, rule-based assistant uses it for goals, recurring challenges,
+            preferences, interests, useful life context, progress, and recent topics.
           </p>
           <p>
-            Ask <strong>“What do you know about me?”</strong> to see the profile details
-            currently saved. Say <strong>“Call me Alex”</strong> to save a preferred
-            name, or start a message with <strong>“Remember:”</strong> to save a detail
-            for future chats. To review or manually update the saved categories, open
-            Account → Personalization → Edit AI Memory. Clearing AI chats keeps the
-            saved AI profile; Clear All Data removes it.
+            The commands <strong>“What do you know about me?”</strong>,
+            <strong>“Call me Alex”</strong>, and <strong>“Remember:”</strong> are
+            handled by that offline assistant, not by the ONNX model. The ONNX
+            model does not read or update the saved profile categories. From AI Memory,
+            it receives only your preferred name, if set. To review or edit memory,
+            open Account → Personalization → Edit AI Memory.
           </p>
           <p>
-            The Companion matches questions to the relevant category: for example,
-            asking about your goals or what you want to achieve or become draws from
-            Goals. It uses the same category-aware approach for preferences, interests,
-            challenges, and other saved details.
+            Clearing AI chats deletes conversation history and resets chat context,
+            but keeps this saved AI Memory. Clear All Data removes it.
+          </p>
+        </div>
+      </details>
+
+      <details class="faq-item">
+        <summary>Does the ONNX model use AI Memory?</summary>
+        <div class="answer">
+          <p>
+            No. The ONNX model does not understand or carry out “What do you know
+            about me?” or “Remember:” as memory commands, and it cannot access or
+            update your saved goals, preferences, interests, or other profile
+            categories. Lumevine routes recognized memory commands to its built-in
+            offline, rule-based assistant instead. The ONNX model receives only your saved
+            preferred name, if you have one, to address you.
           </p>
         </div>
       </details>
@@ -1237,15 +1248,15 @@
         <summary>Does the AI Companion remember my previous conversations?</summary>
         <div class="answer">
           <p>
-            Yes. Lumevine saves chat history and a separate personal profile to your
-            Firebase account. The profile keeps useful details such as your goals,
-            recurring challenges, preferences, interests, life context, and progress.
+            Lumevine saves conversation history to your Firebase account. Relevant
+            recent turns can provide context for follow-up replies. AI Memory is a
+            separate profile used by the built-in offline, rule-based assistant; the ONNX
+            model receives only your saved preferred name from that profile.
           </p>
           <p>
-            Ask <strong>“What do you know about me?”</strong> to review the saved profile.
-            It is a summary, not a verbatim record of every message. Clearing AI chats
-            keeps the profile, while Clear All Data removes it. You can manually review
-            and edit its categories in Account → Personalization → Edit AI Memory.
+            Ask <strong>“What do you know about me?”</strong> to review AI Memory.
+            Clearing AI chats deletes the history and resets active conversation
+            context, but keeps AI Memory. Clear All Data removes both.
           </p>
         </div>
       </details>
@@ -1256,8 +1267,9 @@
           <p>
             The profile focuses on details you share about your goals, challenges,
             preferences, interests, routines, and progress; it does not save every
-            sentence as a personal fact. Ask what the Companion remembers to review
-            the current profile.
+            sentence as a personal fact. This saved profile is used by the built-in
+            offline, rule-based assistant; the ONNX model does not receive those details.
+            Ask “What do you know about me?” to review the current profile.
           </p>
           <p>
             If a useful detail is missing, mention it clearly. To replace an outdated
@@ -1277,9 +1289,10 @@
           </p>
           <p>
             Use <strong>Clear</strong> in the AI Companion card to remove the
-            conversation history while keeping your saved AI memory. You have five
-            seconds to undo the chat-history deletion. For broader data-handling details,
-            read the
+            conversation history and reset active context sent to the ONNX model and
+            the built-in assistant, while keeping saved AI Memory. You have five
+            seconds to undo the deletion. For broader
+            data-handling details, read the
             <a href="https://lumevine.runs-at.dev/privacy/" target="_blank" rel="noopener noreferrer">
               Lumevine Privacy Policy
             </a>. Do not enter passwords or verification codes in a chat.
@@ -1292,8 +1305,9 @@
         <div class="answer">
           <p>
             The <strong>Clear</strong> button removes your saved AI conversations but
-            keeps your saved AI memory. The action has a five-second undo window;
-            after that, the chat deletion is finalized.
+            resets active context used by the ONNX model and the built-in assistant,
+            and keeps your saved AI Memory profile. The action has a five-second undo
+            window; after that, the chat deletion is finalized.
           </p>
           <p>
             This clears AI data only. Use <strong>Clear All Data</strong> in Account if you

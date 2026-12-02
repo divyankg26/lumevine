@@ -553,7 +553,40 @@ textarea:focus-visible{
   gap:10px;
 }
 
+.ai-header-title{
+  display:flex;
+  min-width:0;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:9px;
+}
+
 .ai-header-row h2{margin:0}
+
+.ai-offline-badge{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:5px 9px;
+  border:1px solid rgba(47,112,190,.24);
+  border-radius:999px;
+  background:rgba(78,151,232,.12);
+  color:#245d98;
+  font-size:11px;
+  font-weight:750;
+  line-height:1;
+  white-space:nowrap;
+}
+
+.ai-offline-badge::before{
+  width:7px;
+  height:7px;
+  border-radius:50%;
+  background:#3988d9;
+  content:"";
+}
+
+.ai-offline-badge[hidden]{display:none}
 
 .dashboard-focus-card{
   grid-column:1 / -1;

@@ -3704,8 +3704,10 @@ async function applyImportPayloadToCurrentUser(user, payload) {
   if (payload.dailyChallengeSettings) {
     await setDoc(doc(db, "users", user.uid, "settings", "dailyChallenge"), {
       challenge: payload.dailyChallengeSettings.challenge || "",
+      category: payload.dailyChallengeSettings.category || "",
       completed: !!payload.dailyChallengeSettings.completed,
       dateKey: payload.dailyChallengeSettings.dateKey || getTodayKey(),
+      poolVersion: Number(payload.dailyChallengeSettings.poolVersion) || 0,
       updatedAt: normalizeExportTime(payload.dailyChallengeSettings.updatedAt)
     }, { merge: true });
   }
@@ -3773,83 +3775,124 @@ function importDataFileChange(event) {
 }
 
 // Daily Challenge
+const DAILY_CHALLENGE_POOL_VERSION = 2;
 const DAILY_CHALLENGE_POOL = [
-  { action: "For tonight, choose one sleep habit that fits:\n• Keep a regular sleep schedule\n• Make your room quiet and relaxing\n• Put devices away at least 30 minutes before bed", source: "sleep" },
-  { action: "If it suits your routine, choose a similar time to wind down tonight.", source: "sleep" },
-  { action: "Make one small change to help your sleep space feel quieter or more relaxing.", source: "sleep" },
-  { action: "Set a device aside before bed if that would make winding down easier.", source: "sleep" },
-  { action: "Dim a light or lower screen brightness as part of your wind-down, if practical.", source: "sleep" },
-  { action: "Write down one thing you want to remember tomorrow, then set it aside for tonight.", source: "selfCare" },
-  { action: "If you can, get some daylight during the day at a time that works for you.", source: "sleep" },
-  { action: "Adjust one part of your sleep space for comfort, such as light, sound, or temperature.", source: "sleep" },
-  { action: "Choose a quiet, low-key activity to mark the end of your day.", source: "sleep" },
-  { action: "If sleep concerns keep affecting daily life, consider discussing them with a healthcare professional.", source: "sleep" },
-  { action: "Stretch your hands and wrists gently, or rest them if movement does not feel right.", source: "movement" },
-  { action: "Take a short, comfortable walk if it is accessible and suits your day.", source: "movement" },
-  { action: "Change position and move your shoulders gently after a stretch of sitting.", source: "movement" },
-  { action: "Choose a seated movement or stretch that feels comfortable for your body.", source: "movement" },
-  { action: "Put on one song and move in any way that feels enjoyable, or simply listen.", source: "movement" },
-  { action: "Tend to a plant or do a small gardening task if that is accessible to you.", source: "selfCare" },
-  { action: "Carry out one comfortable household task at a pace you choose.", source: "selfCare" },
-  { action: "Try a small coordination movement, such as gentle finger taps, if comfortable.", source: "movement" },
-  { action: "Invite someone to share a brief activity you both enjoy.", source: "selfCare" },
-  { action: "Choose one accessible movement you enjoy and decide for yourself how long to do it.", source: "movement" },
-  { action: "Pause and notice five things you can see in the space around you.", source: "relaxation" },
-  { action: "If comfortable, take a minute for slow, unforced breathing; stop if it feels unpleasant.", source: "relaxation" },
-  { action: "Relax your hands and jaw for a moment, without trying to force a particular feeling.", source: "relaxation" },
-  { action: "Pause and notice the sounds around you, if that feels comfortable.", source: "relaxation" },
-  { action: "Try a short guided relaxation if you would find that helpful.", source: "relaxation" },
-  { action: "Write down one worry and whether there is a small next step—or nothing to solve right now.", source: "selfCare" },
-  { action: "Choose one non-urgent demand that can wait until later, if you have that flexibility.", source: "selfCare" },
-  { action: "Take a brief pause away from a stressful task or conversation if possible.", source: "selfCare" },
-  { action: "Silence one nonessential notification for a while.", source: "selfCare" },
-  { action: "Pick one priority for the next hour and let the rest wait for now.", source: "selfCare" },
-  { action: "Break a task into one small first step, then decide whether to continue.", source: "selfCare" },
-  { action: "Set a stopping point for one task before you begin it.", source: "selfCare" },
-  { action: "Ask someone you trust for one specific kind of support.", source: "selfCare" },
-  { action: "Make a little space between commitments if your schedule allows.", source: "selfCare" },
-  { action: "Prepare one small item that would make tomorrow easier, then stop there.", source: "selfCare" },
-  { action: "Send a low-pressure message to someone you would like to connect with.", source: "selfCare" },
-  { action: "Share one small thing about your day with someone you trust.", source: "selfCare" },
-  { action: "Spend a few minutes on a hobby you enjoy, with no need to finish anything.", source: "selfCare" },
-  { action: "Read a page or a few lines of something you like.", source: "selfCare" },
-  { action: "Listen to one song you enjoy without multitasking.", source: "selfCare" },
-  { action: "Do one small creative thing, such as sketching, writing, or arranging something.", source: "selfCare" },
-  { action: "Choose a small enjoyable activity that feels right for your energy today.", source: "selfCare" },
-  { action: "Write down one thing you appreciated or found meaningful today.", source: "selfCare" },
-  { action: "Notice one thing you did today that took effort, without scoring it.", source: "selfCare" },
-  { action: "Make a familiar drink and take a few moments to enjoy it.", source: "selfCare" },
-  { action: "Move one item you will need later to an easy-to-find place.", source: "selfCare" },
-  { action: "Spend a few minutes with a pet, plant, or another part of your surroundings you enjoy.", source: "selfCare" },
-  { action: "Step outside or look through a window and notice a few details around you.", source: "selfCare" },
-  { action: "Choose one way to make your next break more restful, such as moving somewhere quieter.", source: "selfCare" },
-  { action: "If it feels appropriate, set a gentle boundary around one non-urgent interruption.", source: "selfCare" },
-  { action: "Write one kind, realistic sentence you would say to a friend in your situation.", source: "selfCare" },
-  { action: "Give yourself permission to leave one task unfinished if it is safe and reasonable to do so.", source: "selfCare" },
-  { action: "Take a short screen pause and look at something farther away.", source: "selfCare" },
-  { action: "Choose a comfortable place to sit and let yourself rest for a few minutes.", source: "selfCare" },
-  { action: "If you have been planning for a while, pause and do one simple, enjoyable thing.", source: "selfCare" },
-  { action: "Identify one thing you can influence today and one thing you can leave for later.", source: "selfCare" },
-  { action: "If a task feels too big, write only the very first step on a note.", source: "selfCare" },
-  { action: "Clear one small surface or organize one item, then call that enough.", source: "selfCare" },
-  { action: "Choose whether rest, movement, connection, or a practical step would fit you best right now.", source: "selfCare" },
-  { action: "If comfortable, gently tense and release your hands once or twice.", source: "relaxation" },
-  { action: "Notice a sound, a color, and a physical sensation in your surroundings.", source: "relaxation" },
-  { action: "Make one small change to reduce noise or visual clutter around you.", source: "selfCare" },
-  { action: "Choose a quiet activity that helps you transition toward rest tonight, if that would feel good.", source: "sleep" },
-  { action: "If you can, make one small adjustment to your sleep space for comfort.", source: "sleep" },
-  { action: "Try a comfortable seated movement or change of position if that suits your body.", source: "movement" },
-  { action: "Add a little movement to an activity you already do, if it feels accessible.", source: "movement" },
-  { action: "Write down one thing you can leave for tomorrow and set the note aside.", source: "selfCare" },
-  { action: "Ask someone you trust for company or help with one small thing, if you want support.", source: "selfCare" },
-  { action: "Choose a familiar activity you enjoy and let a few minutes be enough.", source: "selfCare" },
-  { action: "Take a brief pause and notice a few details in the room around you.", source: "relaxation" },
-  { action: "If it feels comfortable, notice your shoulders and let them rest without forcing a change.", source: "relaxation" },
-  { action: "Make one small part of your next task easier, or decide it can wait.", source: "selfCare" }
+  { action: "Choose a bedtime wind-down that feels realistic for tonight, even if it is only a few minutes.", category: "sleep" },
+  { action: "Make one small adjustment to your sleep space for comfort, such as light, sound, or temperature.", category: "sleep" },
+  { action: "Set aside a note with anything you want to remember tomorrow, then let it wait until morning.", category: "sleep" },
+  { action: "Pick a quiet activity to help mark the end of your day, if that sounds helpful.", category: "sleep" },
+  { action: "If it suits your schedule, choose a roughly similar time to begin winding down tonight.", category: "sleep" },
+  { action: "Put a device somewhere less distracting before bed, if that would make resting easier.", category: "sleep" },
+  { action: "Prepare one small thing for tomorrow so you can leave it off your mind tonight.", category: "sleep" },
+  { action: "If you wake during the night, try a calm, low-light activity until you feel ready to rest again.", category: "sleep" },
+  { action: "Move in a way that feels accessible today: a walk, a stretch, a few steps, or a change of position.", category: "movement" },
+  { action: "Take a short, comfortable walk if it fits your body and surroundings today.", category: "movement" },
+  { action: "After sitting for a while, change position or gently move your shoulders if that feels good.", category: "movement" },
+  { action: "Choose a seated movement or stretch that feels comfortable, or skip movement if rest fits better.", category: "movement" },
+  { action: "Put on a song and move in any way you enjoy, or simply listen and let that count.", category: "movement" },
+  { action: "Add a little movement to something already in your day, if it is comfortable and practical.", category: "movement" },
+  { action: "Try a few gentle hand or wrist movements, or give them a rest if that feels better.", category: "movement" },
+  { action: "Pick a movement break that matches your energy rather than aiming for a particular amount.", category: "movement" },
+  { action: "Pause and name a few things you can see, hear, and feel around you.", category: "mindfulReset" },
+  { action: "Notice the support beneath you for a moment, without needing to change how you feel.", category: "mindfulReset" },
+  { action: "If comfortable, take a few unforced breaths and stop if focusing on breathing feels unpleasant.", category: "mindfulReset" },
+  { action: "Look at one nearby object and notice its color, shape, and texture.", category: "mindfulReset" },
+  { action: "Let your hands rest and notice whether your jaw or shoulders can soften on their own.", category: "mindfulReset" },
+  { action: "Listen for one nearby sound and one farther away, if that feels comfortable.", category: "mindfulReset" },
+  { action: "Take a brief pause to notice what you need in this moment: a break, a next step, or support.", category: "mindfulReset" },
+  { action: "Touch a familiar object and notice its texture for a moment, if that feels grounding.", category: "mindfulReset" },
+  { action: "Write down one worry and decide whether there is a small next step or nothing to solve right now.", category: "stressSkills" },
+  { action: "Take a short pause from a stressful task or conversation if you have the option.", category: "stressSkills" },
+  { action: "Choose one non-urgent demand that can wait, if your situation allows.", category: "stressSkills" },
+  { action: "Silence one nonessential notification for a while, if that would give you more breathing room.", category: "stressSkills" },
+  { action: "If something feels overwhelming, name just the next manageable step -- or choose to pause.", category: "stressSkills" },
+  { action: "Make a little space between commitments if your schedule allows it.", category: "stressSkills" },
+  { action: "Pick a calming activity that already works for you, rather than trying to solve everything at once.", category: "stressSkills" },
+  { action: "If you want help with something difficult, think of one person or service you could reach out to.", category: "stressSkills" },
+  { action: "Choose one priority for the next hour and let other tasks wait for now, if possible.", category: "planning" },
+  { action: "Break one task into a first step small enough to begin, then decide whether to continue.", category: "planning" },
+  { action: "Set a stopping point for one task before you start it.", category: "planning" },
+  { action: "Pair one small task with a routine you already do, so it has a natural cue.", category: "planning" },
+  { action: "Check whether one task has a real deadline or is simply taking up space on the list.", category: "planning" },
+  { action: "Decide whether one task needs a full solution today or only a first decision.", category: "planning" },
+  { action: "Choose a realistic amount of time for a task, with permission to stop when it is up.", category: "planning" },
+  { action: "Before your next transition, take a moment to decide what matters most and what can wait.", category: "planning" },
+  { action: "Ask someone a question about an interest they enjoy, and listen without needing to solve anything.", category: "connection" },
+  { action: "Share one small thing about your day with someone you trust, if you feel like it.", category: "connection" },
+  { action: "Ask someone you trust for one specific kind of support, if you would welcome help.", category: "connection" },
+  { action: "Invite someone to share a brief activity you both enjoy, with no pressure if they are busy.", category: "connection" },
+  { action: "Spend a few minutes with a pet or another living thing you enjoy being around.", category: "connection" },
+  { action: "Offer a kind greeting or a moment of attention to someone you encounter today.", category: "connection" },
+  { action: "Think of a person you have not checked in with lately; a message is optional.", category: "connection" },
+  { action: "If you need company, consider a low-pressure way to be around people today.", category: "connection" },
+  { action: "Spend a few minutes on a hobby you enjoy, without needing to finish anything.", category: "playAndCreativity" },
+  { action: "Try a small puzzle or game without keeping score.", category: "playAndCreativity" },
+  { action: "Listen to one song you enjoy without multitasking, or simply let it play in the background.", category: "playAndCreativity" },
+  { action: "Do one small creative thing, such as sketching, writing, cooking, or arranging something.", category: "playAndCreativity" },
+  { action: "Arrange a few everyday objects in a way that looks pleasing to you.", category: "playAndCreativity" },
+  { action: "Try a tiny playful experiment, such as a new recipe idea, a doodle, or a different route.", category: "playAndCreativity" },
+  { action: "Pick something enjoyable that fits your energy today, even if you only do it briefly.", category: "playAndCreativity" },
+  { action: "Make or explore something for the pleasure of it, with no need to share or keep it.", category: "playAndCreativity" },
+  { action: "Notice one way the sky, a plant, or the weather looks different from the last time you paid attention.", category: "outsideAndLight" },
+  { action: "Spend a few minutes near a plant, tree, garden, or other part of nature if accessible.", category: "outsideAndLight" },
+  { action: "Notice the weather or changing light from wherever you are comfortable.", category: "outsideAndLight" },
+  { action: "If practical, get some daylight at a time that works for your routine.", category: "outsideAndLight" },
+  { action: "Choose a comfortable outdoor spot for a short pause, or bring a natural object into view.", category: "outsideAndLight" },
+  { action: "Take a different route through a familiar place and notice one new detail.", category: "outsideAndLight" },
+  { action: "Let your eyes rest on something distant for a moment, indoors or outside.", category: "outsideAndLight" },
+  { action: "If you have access to a green space, spend a few quiet minutes there at your own pace.", category: "outsideAndLight" },
+  { action: "Describe a mistake or unfinished task in neutral words, without turning it into a label about yourself.", category: "selfKindness" },
+  { action: "Acknowledge one need you have today without comparing it to anyone else's.", category: "selfKindness" },
+  { action: "Give yourself permission to leave one task unfinished if it is safe and reasonable.", category: "selfKindness" },
+  { action: "Leave a short pause between two activities instead of immediately filling it.", category: "selfKindness" },
+  { action: "If you have been pushing hard, pause and choose whether rest or a smaller step would help.", category: "selfKindness" },
+  { action: "Remind yourself that a difficult moment does not define the whole day.", category: "selfKindness" },
+  { action: "Notice one expectation you could make gentler or more realistic today.", category: "selfKindness" },
+  { action: "Let one small thing be good enough rather than perfect.", category: "selfKindness" },
+  { action: "Offer a specific thank-you to someone whose effort you noticed, if you would like to.", category: "gratitudeAndMeaning" },
+  { action: "Notice one ordinary moment that felt pleasant, useful, or peaceful.", category: "gratitudeAndMeaning" },
+  { action: "Think of something you value and one small way it showed up today.", category: "gratitudeAndMeaning" },
+  { action: "Recall a person, place, or activity that has helped you feel grounded before.", category: "gratitudeAndMeaning" },
+  { action: "Name one quality you used today, however small, such as patience or persistence.", category: "gratitudeAndMeaning" },
+  { action: "Save a memory from today in a word, photo, or note if you would like to.", category: "gratitudeAndMeaning" },
+  { action: "Notice one thing that made a routine moment a little easier.", category: "gratitudeAndMeaning" },
+  { action: "Choose a small action that reflects something you care about.", category: "gratitudeAndMeaning" },
+  { action: "Choose one purpose for your next time online, then stop when that purpose feels complete.", category: "digitalWellbeing" },
+  { action: "Choose one time today to check messages rather than responding to every alert.", category: "digitalWellbeing" },
+  { action: "Move one distracting app off your home screen for the rest of the day, if useful.", category: "digitalWellbeing" },
+  { action: "Put your device aside during one activity you want to be present for.", category: "digitalWellbeing" },
+  { action: "Unfollow, mute, or hide one online source that leaves you feeling worse, if you choose.", category: "digitalWellbeing" },
+  { action: "Notice how a digital activity is affecting you and switch activities if you want.", category: "digitalWellbeing" },
+  { action: "Set a gentle endpoint for one scrolling session, with no need to make it perfect.", category: "digitalWellbeing" },
+  { action: "Use a device feature that supports your comfort, such as lower brightness or quiet mode.", category: "digitalWellbeing" },
+  { action: "Make one small space more personal with a photo, color, or object you already like.", category: "homeAndEnvironment" },
+  { action: "Make one area easier to navigate by moving a small obstacle, if needed.", category: "homeAndEnvironment" },
+  { action: "Choose a spot where you can sit comfortably for your next break.", category: "homeAndEnvironment" },
+  { action: "Move a seat, cushion, or blanket to a place that feels more comfortable.", category: "homeAndEnvironment" },
+  { action: "Tend to a plant or do a small household task at a pace you choose.", category: "homeAndEnvironment" },
+  { action: "Put away or set out one item that would make your next activity easier.", category: "homeAndEnvironment" },
+  { action: "Make one small area feel more welcoming using something you already have.", category: "homeAndEnvironment" },
+  { action: "Choose a quieter or more comfortable place for one activity if that is available.", category: "homeAndEnvironment" },
+  { action: "Have a drink that suits you and your circumstances, if you are thirsty.", category: "nourishmentAndHydration" },
+  { action: "Choose a familiar snack or meal that feels manageable for you today.", category: "nourishmentAndHydration" },
+  { action: "If you are preparing food, make one step easier by using a familiar option.", category: "nourishmentAndHydration" },
+  { action: "Pause during a meal or snack and notice what you enjoy about it.", category: "nourishmentAndHydration" },
+  { action: "Keep a drink within reach if that makes it easier to remember when you want one.", category: "nourishmentAndHydration" },
+  { action: "Choose a food or drink that works for your needs, preferences, and access today.", category: "nourishmentAndHydration" },
+  { action: "Make your next meal simpler by preparing one ingredient or setting out one item.", category: "nourishmentAndHydration" },
+  { action: "If food or hydration feels difficult to manage, consider asking someone you trust for practical support.", category: "nourishmentAndHydration" }
 ];
 
 function getDailyChallenges() {
   return DAILY_CHALLENGE_POOL.map(({ action }) => action);
+}
+
+function getDailyChallengeCategories() {
+  return [...new Set(DAILY_CHALLENGE_POOL.map(({ category }) => category))];
+}
+
+function getDailyChallengeCategory(challengeText = "") {
+  return DAILY_CHALLENGE_POOL.find(({ action }) => action === String(challengeText || ""))?.category || "";
 }
 
 function renderDailyChallengeText(challenge) {
@@ -3885,7 +3928,10 @@ function getTimeAwareChallengePool(excludeText = "") {
 }
 
 function pickFreshDailyChallengeText(excludeText = "") {
-  const pool = getTimeAwareChallengePool(excludeText);
+  const excludedCategory = getDailyChallengeCategory(excludeText);
+  const pool = getTimeAwareChallengePool(excludeText).filter((challenge) => (
+    !excludedCategory || getDailyChallengeCategory(challenge) !== excludedCategory
+  ));
   const index = Math.floor(Math.random() * pool.length);
   return pool[index] || pickChallengeForDate(getTodayKey());
 }
@@ -3905,8 +3951,10 @@ async function assignFreshDailyChallenge(userId, excludeText = "") {
     try {
       await setDoc(doc(db, "users", userId, "settings", "dailyChallenge"), {
         challenge,
+        category: getDailyChallengeCategory(challenge),
         completed: false,
         dateKey: todayKey,
+        poolVersion: DAILY_CHALLENGE_POOL_VERSION,
         timeZone: userTimeZone,
         updatedAt: serverTimestamp()
       }, { merge: true });
@@ -3945,8 +3993,10 @@ async function saveDailyChallengeState() {
   try {
     await setDoc(doc(db, "users", user.uid, "settings", "dailyChallenge"), {
       challenge: currentChallengeText,
+      category: getDailyChallengeCategory(currentChallengeText),
       completed: dailyChallengeCompleted,
       dateKey: todayKey,
+      poolVersion: DAILY_CHALLENGE_POOL_VERSION,
       timeZone: userTimeZone,
       updatedAt: serverTimestamp()
     }, { merge: true });
@@ -3955,6 +4005,7 @@ async function saveDailyChallengeState() {
       await setDoc(doc(db, "users", user.uid, "challengeHistory", todayKey), {
         completed: true,
         challenge: currentChallengeText,
+        category: getDailyChallengeCategory(currentChallengeText),
         dateKey: todayKey,
         updatedAt: serverTimestamp()
       }, { merge: true });
@@ -3990,7 +4041,8 @@ async function loadDailyChallenge(userId) {
       if (settings.dateKey === todayKey) {
         const savedChallenge = String(settings.challenge || "");
         const isCurrentGuidance = getDailyChallenges().includes(savedChallenge);
-        if (settings.completed || (isCurrentGuidance && isChallengeTimeAppropriate(savedChallenge))) {
+        const currentPoolVersion = Number(settings.poolVersion) === DAILY_CHALLENGE_POOL_VERSION;
+        if (settings.completed || (currentPoolVersion && isCurrentGuidance && isChallengeTimeAppropriate(savedChallenge))) {
           challenge = savedChallenge || challenge;
           completed = !!settings.completed;
         }

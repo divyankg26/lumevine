@@ -2557,8 +2557,8 @@ function getDailyRoutinePlanningWindow(preferences = {}, now = new Date()) {
   const configuredStart = Number(preferences.startHour);
   const preferredStart = preferences.startCustomized
     && Number.isFinite(configuredStart)
-    && configuredStart >= 0
-    && configuredStart < 24
+    && configuredStart >= 4
+    && configuredStart < 12
     ? configuredStart
     : 7.5;
   const startHour = preferredStart;

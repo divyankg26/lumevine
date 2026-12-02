@@ -1053,6 +1053,7 @@ const reverseFriendRequestModal = document.getElementById("reverseFriendRequestM
 const reverseFriendRequestPreview = document.getElementById("reverseFriendRequestPreview");
 const appDialogModal = document.getElementById("appDialogModal");
 const appDialogTitle = document.getElementById("appDialogTitle");
+const appDialogEyebrow = document.getElementById("appDialogEyebrow");
 const appDialogMessage = document.getElementById("appDialogMessage");
 const appDialogInput = document.getElementById("appDialogInput");
 const appDialogCancelBtn = document.getElementById("appDialogCancelBtn");
@@ -1535,10 +1536,21 @@ let activeAppDialog = null;
 function showAppDialog(message, options = {}) {
   const type = ["alert", "confirm", "prompt"].includes(options.type) ? options.type : "alert";
   return new Promise((resolve) => {
+    const sections = Array.isArray(options.sections)
+      ? options.sections
+        .filter((section) => section && typeof section === "object")
+        .map((section) => ({
+          label: String(section.label || ""),
+          text: String(section.text || "")
+        }))
+      : [];
     appDialogQueue.push({
       message: String(message ?? ""),
       initialMessage: String(message ?? ""),
       title: String(options.title || (type === "confirm" ? "Please confirm" : type === "prompt" ? "Enter a value" : "Notice")),
+      eyebrow: String(options.eyebrow || ""),
+      variant: options.variant === "destructive" ? "destructive" : "",
+      sections,
       type,
       defaultValue: String(options.defaultValue ?? ""),
       inputFormat: options.inputFormat === "bedtime" ? "bedtime" : "",
@@ -1554,7 +1566,31 @@ function presentNextAppDialog() {
   if (activeAppDialog || !appDialogQueue.length || !appDialogModal) return;
   activeAppDialog = appDialogQueue.shift();
   appDialogTitle.textContent = activeAppDialog.title;
-  appDialogMessage.textContent = activeAppDialog.message;
+  appDialogModal.dataset.variant = activeAppDialog.variant;
+  appDialogModal.classList.toggle("is-structured", activeAppDialog.sections.length > 0 || !!activeAppDialog.eyebrow);
+  appDialogEyebrow.textContent = activeAppDialog.eyebrow;
+  appDialogEyebrow.hidden = !activeAppDialog.eyebrow;
+  appDialogMessage.replaceChildren();
+  appDialogMessage.classList.toggle("has-sections", activeAppDialog.sections.length > 0);
+  if (activeAppDialog.sections.length) {
+    activeAppDialog.sections.forEach(({ label, text }) => {
+      const section = document.createElement("p");
+      section.className = "app-dialog-section";
+      if (label) {
+        const heading = document.createElement("strong");
+        heading.textContent = label;
+        section.appendChild(heading);
+      }
+      if (text) {
+        if (label) section.appendChild(document.createTextNode(" "));
+        section.appendChild(document.createTextNode(text));
+      }
+      appDialogMessage.appendChild(section);
+    });
+  } else {
+    appDialogMessage.textContent = activeAppDialog.message;
+  }
+  appDialogConfirmBtn.classList.toggle("app-dialog-confirm-destructive", activeAppDialog.variant === "destructive");
   appDialogInput.type = "text";
   appDialogInput.value = activeAppDialog.defaultValue;
   appDialogInput.placeholder = activeAppDialog.inputFormat === "bedtime" ? "HH:MM (24-hour)" : "";
@@ -2389,10 +2425,46 @@ async function clearAllAccountData() {
     return;
   }
 
-  const warningOne = await appConfirm("⚠️ Warning: Clear All Data also removes your friends, incoming/outgoing friend requests, and related social data. It will permanently delete your Lumevine app data (tasks, mood, water, sleep, gratitude, reminders, AI chats and saved AI memory, and insights). All STREAKS will also be cleared. Daily limits for AI, mood, sleep, water, tasks, reminders, and gratitude will NOT be reset. Continue?");
+  const warningOne = await appConfirm("", {
+    title: "Review before clearing",
+    eyebrow: "SECURE DATA CLEAR · STEP 1 OF 2",
+    confirmText: "Continue",
+    cancelText: "Keep my data",
+    variant: "destructive",
+    sections: [
+      {
+        label: "This action cannot be undone.",
+        text: "Review what will be removed before continuing."
+      },
+      {
+        label: "Will be deleted",
+        text: "Your logs, routines, reminders, AI chats and saved AI memory, challenges, insights, streaks, friends, and friend requests."
+      },
+      {
+        label: "Will be kept",
+        text: "Your account stays signed in. Daily usage limits are not reset."
+      }
+    ]
+  });
   if (!warningOne) return;
 
-  const warningTwo = await appConfirm("Final warning: this cannot be undone. Your account will stay signed in, but all app data and social links (friends, sent requests, pending requests) will be erased. Proceed?");
+  const warningTwo = await appConfirm("", {
+    title: "Permanently clear your data?",
+    eyebrow: "FINAL CONFIRMATION · STEP 2 OF 2",
+    confirmText: "Clear all data",
+    cancelText: "Cancel",
+    variant: "destructive",
+    sections: [
+      {
+        label: "This is the final step.",
+        text: "Your app data and social links will be permanently deleted and cannot be restored."
+      },
+      {
+        label: "Your account remains active.",
+        text: "You will stay signed in, and your daily usage limits will be preserved."
+      }
+    ]
+  });
   if (!warningTwo) return;
 
   const pendingToastId = showPendingToast("Hang on, clearing data...");
@@ -3413,7 +3485,7 @@ function scheduleAuthEmailProviderCheck() {
     if (!googleOnly) return;
 
     showAuthModalError(
-      "This email was signed up with Google. Use Sign In with Google to continue.",
+      "This email was signed up with Google. Choose Continue with Google to proceed.",
       "credentials",
       "#ffb37a"
     );
@@ -3888,7 +3960,7 @@ async function initializeAuthenticatedSessionCore(user) {
     await loadFriendsInsights(activeUser.uid);
     if (auth.currentUser?.uid !== user.uid) return;
     completeDashboardLoadingProgress();
-    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await new Promise((resolve) => setTimeout(resolve, 450));
     if (auth.currentUser?.uid !== user.uid) return;
     await initializeLocalAiModel();
     if (auth.currentUser?.uid !== user.uid) return;

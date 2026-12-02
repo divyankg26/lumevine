@@ -709,7 +709,7 @@ function toggleAuth(){
   if(authMode==="signup"){
     title.innerText="Create a Lumevine Account 🌟";
     button.innerText="Sign Up";
-    googleAuthButton.innerText = "Sign Up with Google";
+    googleAuthButton.innerText = "Continue with Google";
     toggleText.innerText="Already have an account? Sign In";
     usernameInput.style.display = "block";
     if (displayNameInput) displayNameInput.style.display = "block";
@@ -718,7 +718,7 @@ function toggleAuth(){
   } else {
     title.innerText="Welcome to Lumevine 🌟";
     button.innerText="Sign In";
-    googleAuthButton.innerText = "Sign In with Google";
+    googleAuthButton.innerText = "Continue with Google";
     toggleText.innerText="Don't have an account? Sign Up";
     usernameInput.style.display = "none";
     if (resetPasswordButton) resetPasswordButton.style.display = "block";
@@ -916,7 +916,7 @@ async function handleAuth() {
       const toggleText = document.getElementById("toggleText");
       title.innerText = "Welcome to Lumevine 🌟";
       button.innerText = "Sign In";
-      googleAuthButton.innerText = "Sign In with Google";
+      googleAuthButton.innerText = "Continue with Google";
       toggleText.innerText = "Don't have an account? Sign Up";
       usernameInput.style.display = "none";
       if (resetPasswordButton) resetPasswordButton.style.display = "block";
@@ -995,7 +995,7 @@ async function handleAuth() {
     if (authMode === "signin" && credentialError) {
       const googleOnlyEmail = await isGoogleOnlySignInEmail(email);
       if (googleOnlyEmail) {
-        showAuthModalError("This email was signed up with Google. Use Sign In with Google to continue.", "credentials");
+        showAuthModalError("This email was signed up with Google. Choose Continue with Google to proceed.", "credentials");
         return;
       }
     }

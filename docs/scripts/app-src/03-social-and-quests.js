@@ -786,7 +786,7 @@ function buildAiUserProfileSummary(user) {
   const list = sections.map(([label, values]) =>
     `<li><strong>${escapeHtml(label)}:</strong> ${values.map((value) => escapeHtml(rephraseAiProfileValueForUser(value))).join("; ")}</li>`
   ).join("");
-  return `Here’s what I currently remember from what you’ve shared:<ul>${list}</ul><p>This is a summary of saved conversation details, not assumptions about you. If something is outdated, start your correction with “Actually…”. Use Clear to erase your saved AI conversations and profile.</p>`;
+  return `Here’s what I currently remember from what you’ve shared:<ul>${list}</ul><p>This is a summary of saved conversation details, not assumptions about you. If something is outdated, start your correction with “Actually…”. Clear removes conversation history and resets chat context, but keeps this saved AI memory.</p>`;
 }
 
 function openAiProfileEditor() {
@@ -1071,6 +1071,7 @@ let weeklyTargets = {
 };
 const userTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "local";
 const FIRESTORE_CRASH_MESSAGE = "Something went wrong. Please try again later.";
+const FIRESTORE_OFFLINE_MESSAGE = "Your connection seems unavailable, so this action couldn't sync. We've switched to Offline AI—the built-in assistant can still help with supported tasks. Your ONNX AI will reload in the background once you're online again. You can keep going with Offline AI in the meantime.";
 const AI_DAILY_LIMIT = 20;
 const AI_MAX_MESSAGE_LENGTH = 1200;
 const MOOD_DAILY_LIMIT = 20;
@@ -1129,6 +1130,7 @@ let bedtimeInputTouchedSinceSync = false;
 let bedtimeAllowUnchangedResubmit = false;
 let bedtimeSubmitting = false;
 let aiChatSubmitting = false;
+let aiChatClearInProgress = false;
 let aiAbuseStrikeCount = 0;
 let aiAbuseCooldownUntilMs = 0;
 let aiAbuseCooldownIntervalId = null;
@@ -1725,16 +1727,34 @@ function updateClearDataButtonState() {
   clearDataBtn.title = hasData ? "" : "No data to clear";
 }
 
-function notifyFirestoreError(err, alreadyLogged = false) {
+function isFirestoreOfflineError(err) {
+  const code = String(err?.code || "").toLowerCase();
+  const message = String(err?.message || err || "").toLowerCase();
+  const details = `${code} ${message}`;
+  return (typeof navigator !== "undefined" && navigator.onLine === false)
+    || code.includes("unavailable")
+    || code.includes("deadline-exceeded")
+    || /offline|network|failed to fetch|connection (?:dropped|lost|unavailable)/.test(details);
+}
+
+function notifyFirestoreError(err, alreadyLogged = false, options = {}) {
   if (!alreadyLogged) console.error("Firestore operation failed:", err);
   const authUser = auth?.currentUser || null;
   if (!authUser && isFirestorePermissionDeniedError(err)) {
     // Ignore post-signout auth races that surface as permission-denied.
     return;
   }
+  const isOfflineError = isFirestoreOfflineError(err);
+  if (isOfflineError && options.suppressOfflineAlert) return;
   const now = Date.now();
   if (now - lastFirestoreErrorAlertAt > 4000) {
-    void appAlert(FIRESTORE_CRASH_MESSAGE, { title: "Something went wrong" });
+    const title = isOfflineError
+      ? navigator.onLine === false ? "You're offline" : "Connection unavailable"
+      : "Something went wrong";
+    void appAlert(
+      isOfflineError ? FIRESTORE_OFFLINE_MESSAGE : FIRESTORE_CRASH_MESSAGE,
+      { title }
+    );
     lastFirestoreErrorAlertAt = now;
   }
 }
@@ -3766,17 +3786,18 @@ async function applyRecoverySchedule() {
 function pickChallengeForDate(dateKey) {
   const pool = getTimeAwareChallengePool();
   if (!pool.length) return "";
+  const categories = getDailyChallengeCategories().filter((category) => (
+    pool.some((challenge) => getDailyChallengeCategory(challenge) === category)
+  ));
+  if (!categories.length) return pool[0];
   const dayNumber = Math.floor(Date.parse(`${dateKey}T00:00:00.000Z`) / 86400000);
-  const greatestCommonDivisor = (left, right) => (
-    right ? greatestCommonDivisor(right, left % right) : left
-  );
-  let stride = Math.max(1, Math.floor(pool.length * 0.618));
-  while (greatestCommonDivisor(stride, pool.length) !== 1) {
-    stride = stride >= pool.length - 1 ? 1 : stride + 1;
-  }
   const rotationDay = Number.isFinite(dayNumber) ? dayNumber : 0;
-  const index = ((rotationDay * stride) % pool.length + pool.length) % pool.length;
-  return pool[index];
+  const categoryIndex = ((rotationDay % categories.length) + categories.length) % categories.length;
+  const category = categories[categoryIndex];
+  const categoryPool = pool.filter((challenge) => getDailyChallengeCategory(challenge) === category);
+  const categoryCycle = Math.floor(rotationDay / categories.length);
+  const challengeIndex = ((categoryCycle % categoryPool.length) + categoryPool.length) % categoryPool.length;
+  return categoryPool[challengeIndex] || pool[0];
 }
 
 async function syncSocialProfileToFriendQueue(user, socialProfile) {
@@ -4237,12 +4258,22 @@ async function ensureDailyChallengeCurrent(userId, todayKey = getTodayKey()) {
 
     const currentChallenge = String(challengeSnap.data?.challenge || "");
     const currentDateKey = String(challengeSnap.data?.dateKey || "");
-    if (currentDateKey === todayKey && isChallengeTimeAppropriate(currentChallenge)) return;
+    const currentSettings = challengeSnap.data || {};
+    const completedToday = currentDateKey === todayKey && !!currentSettings.completed;
+    const currentPoolChallenge = Number(currentSettings.poolVersion) === DAILY_CHALLENGE_POOL_VERSION
+      && getDailyChallenges().includes(currentChallenge);
+    if (
+      currentDateKey === todayKey
+      && (completedToday || (currentPoolChallenge && isChallengeTimeAppropriate(currentChallenge)))
+    ) return;
 
+    const nextChallenge = completedToday ? currentChallenge : pickChallengeForDate(todayKey);
     await safeSetDoc(challengeRef, {
-      challenge: pickChallengeForDate(todayKey),
-      completed: false,
+      challenge: nextChallenge,
+      category: getDailyChallengeCategory(nextChallenge),
+      completed: completedToday,
       dateKey: todayKey,
+      poolVersion: DAILY_CHALLENGE_POOL_VERSION,
       timeZone: userTimeZone,
       updatedAt: serverTimestamp()
     }, 'dailyChallenge', { merge: true });

@@ -417,6 +417,73 @@ html.dashboard-loading-active body{
   overflow-wrap:anywhere;
 }
 
+.app-dialog-eyebrow{
+  margin:0 0 8px;
+  color:var(--primary);
+  font-size:11px;
+  font-weight:800;
+  letter-spacing:.12em;
+}
+
+.app-dialog-eyebrow[hidden]{
+  display:none;
+}
+
+.app-dialog-modal.is-structured .app-dialog-card{
+  padding:24px;
+}
+
+.app-dialog-modal.is-structured .app-dialog-card h3{
+  margin-bottom:14px;
+  font-size:22px;
+  line-height:1.2;
+}
+
+#appDialogMessage.has-sections{
+  display:grid;
+  gap:12px;
+  margin:0;
+  font-size:14px;
+  line-height:1.55;
+}
+
+.app-dialog-section{
+  margin:0;
+  padding:10px 12px;
+  border:1px solid rgba(255,255,255,.14);
+  border-radius:12px;
+  background:rgba(255,255,255,.07);
+}
+
+.app-dialog-section strong{
+  display:block;
+  margin-bottom:3px;
+  color:#fff;
+  font-size:14px;
+}
+
+.app-dialog-modal[data-variant="destructive"] .app-dialog-eyebrow{
+  color:#ffc0b8;
+}
+
+.app-dialog-modal[data-variant="destructive"] .app-dialog-section:first-child{
+  border-color:rgba(255,174,160,.42);
+  background:rgba(174,49,42,.16);
+}
+
+.app-dialog-confirm-destructive{
+  background:linear-gradient(180deg,#bd4d46,#a63834) !important;
+  color:#fff !important;
+  font-weight:800 !important;
+  box-shadow:0 8px 18px rgba(90,20,20,.25) !important;
+}
+
+.app-dialog-confirm-destructive:hover,
+.app-dialog-confirm-destructive:focus-visible{
+  background:linear-gradient(180deg,#d05a52,#b5403a) !important;
+  box-shadow:0 0 0 3px rgba(255,185,173,.28),0 8px 18px rgba(90,20,20,.25) !important;
+}
+
 .app-dialog-card input[hidden]{
   display:none;
 }
@@ -616,10 +683,21 @@ html.dashboard-loading-active body{
 }
 
 .account-help-link-arrow{
+  display:block;
+  width:16px;
+  height:16px;
+  flex:0 0 16px;
   margin-left:auto;
   color:rgba(255,255,255,.62);
-  font-size:16px;
   transition:transform var(--motion-fast) var(--ease-soft), color var(--motion-fast) var(--ease-soft);
+}
+
+.account-help-link-arrow path{
+  fill:none;
+  stroke:currentColor;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+  stroke-width:1.8;
 }
 
 .account-help-link:hover,
