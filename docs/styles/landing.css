@@ -131,8 +131,12 @@ a {
 
 .main-nav a:hover .site-link-arrow,
 .main-nav a:focus-visible .site-link-arrow,
+.button:hover .site-link-arrow,
+.button:focus-visible .site-link-arrow,
 .inline-link:hover .site-link-arrow,
 .inline-link:focus-visible .site-link-arrow,
+.footer-cta:hover .site-link-arrow,
+.footer-cta:focus-visible .site-link-arrow,
 .footer-bottom a:hover .site-link-arrow,
 .footer-bottom a:focus-visible .site-link-arrow {
   transform: translate(2px, -2px);
@@ -702,6 +706,9 @@ p {
 }
 
 .footer-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-weight: 700;
   text-decoration: none;
 }

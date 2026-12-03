@@ -1109,6 +1109,8 @@ let serverTimeOffsetMs = 0;
 let serverTimeSyncedAt = 0;
 let limitCountdownInterval = null;
 let lastFirestoreErrorAlertAt = 0;
+let firestoreOfflineAlertShown = false;
+let firestoreOfflineAlertNeedsRecovery = false;
 let persistedBarGraphs = null;
 let persistedBehaviorPatterns = null;
 const reminderIntervals = new Map();
@@ -1737,6 +1739,12 @@ function isFirestoreOfflineError(err) {
     || /offline|network|failed to fetch|connection (?:dropped|lost|unavailable)/.test(details);
 }
 
+function resetFirestoreOfflineAlert() {
+  if (!firestoreOfflineAlertNeedsRecovery) return;
+  firestoreOfflineAlertShown = false;
+  firestoreOfflineAlertNeedsRecovery = false;
+}
+
 function notifyFirestoreError(err, alreadyLogged = false, options = {}) {
   if (!alreadyLogged) console.error("Firestore operation failed:", err);
   const authUser = auth?.currentUser || null;
@@ -1745,9 +1753,15 @@ function notifyFirestoreError(err, alreadyLogged = false, options = {}) {
     return;
   }
   const isOfflineError = isFirestoreOfflineError(err);
+  if (isOfflineError) activateLocalAiOfflineMode();
   if (isOfflineError && options.suppressOfflineAlert) return;
+  if (isOfflineError && firestoreOfflineAlertShown) return;
   const now = Date.now();
-  if (now - lastFirestoreErrorAlertAt > 4000) {
+  if (isOfflineError || now - lastFirestoreErrorAlertAt > 4000) {
+    if (isOfflineError) {
+      firestoreOfflineAlertShown = true;
+      firestoreOfflineAlertNeedsRecovery = true;
+    }
     const title = isOfflineError
       ? navigator.onLine === false ? "You're offline" : "Connection unavailable"
       : "Something went wrong";

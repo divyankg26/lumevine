@@ -27,8 +27,8 @@
   }());
 </script>
 
-<link rel="stylesheet" href="../styles/base.css?v=20261202-5">
-<link rel="stylesheet" href="../styles/layout.css?v=20261202-10">
+<link rel="stylesheet" href="../styles/base.css?v=20261203-1">
+<link rel="stylesheet" href="../styles/layout.css?v=20261203-2">
 <link rel="stylesheet" href="../styles/components.css?v=20261202-1">
 <link rel="stylesheet" href="../styles/responsive.css?v=20261202-1">
 </head>
@@ -483,9 +483,11 @@
     <h3 id="spotifyPlaylistTitle">Use your Spotify playlist</h3>
     <p class="import-transfer-note">Paste a playlist link, Spotify URI, or playlist ID. The playlist must be public to play here.</p>
     <ol class="spotify-playlist-steps">
-      <li>In Spotify, open the playlist and choose <strong>Share → Copy link</strong>.</li>
-      <li>To make it public, open the playlist menu and choose <strong>Make public</strong> (if shown).</li>
+      <li>Open the playlist in Spotify, then click or tap the three dots (<strong>⋯</strong>) beside its title.</li>
+      <li>Choose <strong>Share</strong>, then <strong>Copy link to playlist</strong>.</li>
+      <li>Paste the copied link below and select <strong>Save playlist</strong>.</li>
     </ol>
+    <p class="import-transfer-note">The playlist must be public to play here. If needed, use the three-dot menu and choose <strong>Make public</strong> (if shown).</p>
     <label class="spotify-playlist-label" for="spotifyPlaylistInput">Playlist link or code</label>
     <input id="spotifyPlaylistInput" type="text" inputmode="url" autocomplete="off" placeholder="https://open.spotify.com/playlist/…">
     <p id="spotifyPlaylistError" class="import-transfer-error" role="alert" hidden></p>
@@ -960,6 +962,6 @@
     if (terms && legalTerms) legalTerms.innerHTML = terms.innerHTML;
   })();
 </script>
-<script src="../scripts/app.js?v=20261202-17"></script>
+<script src="../scripts/app.js?v=20261203-6"></script>
 </body>
 </html>

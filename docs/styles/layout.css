@@ -19,6 +19,10 @@
   animation:accountButtonEnter .55s var(--ease-gentle) both;
 }
 
+html.dashboard-loading-active #accountBtn{
+  display:none !important;
+}
+
 @keyframes accountButtonEnter{
   from{opacity:0;transform:translateY(-8px) scale(.94)}
   to{opacity:1;transform:translateY(0) scale(1)}
@@ -882,8 +886,8 @@ body.clear-data-locked{
 }
 
 .dashboard-loading-track.is-ai-loading span{
-  background:linear-gradient(90deg,#4c91e8,#8fc2ff);
-  box-shadow:0 0 12px rgba(87,155,239,.5);
+  background:linear-gradient(90deg,var(--primary),var(--accent));
+  box-shadow:0 0 12px var(--accent);
   animation:none;
 }
 

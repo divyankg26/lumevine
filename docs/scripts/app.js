@@ -87,6 +87,7 @@ let transferDb = null;
 const IMPORT_SECURITY_ALERT_TYPE = "source_snapshot_imported";
 const PENDING_REQUEST_LOGIN_ALERT_FLAG_KEY = "lumevine_pending_request_login_alert";
 const DEFAULT_SPOTIFY_PLAYLIST_ID = "37i9dQZF1DX3rxVfibe1L0";
+const LEGACY_DEFAULT_SPOTIFY_PLAYLIST_ID = "0AVhM00sk7M5TKVFgK5xKd";
 let currentSpotifyPlaylistId = DEFAULT_SPOTIFY_PLAYLIST_ID;
 let spotifyPlaylistLoadSequence = 0;
 let spotifyPlaylistSaveInFlight = false;
@@ -1877,33 +1878,29 @@ updateAccountButtonScrollState();
 function toggleAccountPanel() {
   if (!accountPanel || !accountOverlay) return;
   const isOpen = accountPanel.style.display === "block";
-  accountPanel.style.display = isOpen ? "none" : "block";
-  accountOverlay.style.display = isOpen ? "none" : "block";
-  if (!isOpen) ensureAppBackGuardState("account-panel", true);
-  if (!isOpen) {
-  }
   if (isOpen) {
-    accountPanel.scrollTop = 0;
+    closeAccountPanel();
     return;
   }
 
+  accountPanel.style.display = "block";
+  accountOverlay.style.display = "block";
+  ensureAppBackGuardState("account-panel", true);
+  setAccountTab("general");
   accountPanel.scrollTop = 0;
-  if (!isOpen) {
-    setAccountTab("general");
-    const user = auth.currentUser;
-    if (user?.uid) {
-      loadFriendRequests(user.uid);
-      loadSentFriendRequests(user.uid);
-      loadFriendsInsights(user.uid);
-    }
+  const user = auth.currentUser;
+  if (user?.uid) {
+    loadFriendRequests(user.uid);
+    loadSentFriendRequests(user.uid);
+    loadFriendsInsights(user.uid);
   }
 }
 
 function closeAccountPanel() {
   if (!accountPanel || !accountOverlay) return;
-  accountPanel.scrollTop = 0;
   accountPanel.style.display = "none";
   accountOverlay.style.display = "none";
+  accountPanel.scrollTop = 0;
 }
 
 function setAccountTab(tabKey = "general") {
@@ -2499,10 +2496,10 @@ async function clearAllAccountData() {
     if (!warningTwo) return;
 
     const typedConfirmation = await appPrompt(
-      "Type delete exactly in lowercase to permanently clear your data.",
+      "Type \"delete\" exactly in lowercase to permanently clear your data.",
       "",
       {
-        title: "Type delete to confirm",
+        title: "Type \"delete\" to confirm",
         eyebrow: "FINAL CONFIRMATION · STEP 3 OF 3",
         confirmText: "Delete all data",
         cancelText: "Cancel",
@@ -2964,6 +2961,7 @@ try {
         clearMoodDailyResetSchedule();
         clearBedtimeReminderSchedule();
         closeBedtimeReminderModal(null, true);
+        stopFirestoreConnectivityMonitor();
         spotifyPlaylistLoadSequence += 1;
         setSpotifyPlaylistId(DEFAULT_SPOTIFY_PLAYLIST_ID);
         closeSpotifyPlaylistModal(null, true);
@@ -3869,6 +3867,7 @@ async function initializeAuthenticatedSessionCore(user) {
     await signOut(auth);
     return;
   }
+  startFirestoreConnectivityMonitor(sessionUserId);
   lastAuthenticatedUserId = sessionUserId;
   burnoutRadarDataReady = false;
   burnoutRadarCalculatedDateKey = "";
@@ -4288,7 +4287,7 @@ let welcomeGuideUserId = "";
 let welcomeGuideCheckedThisSession = false;
 let welcomeGuideCompleting = false;
 const friendRequestActionsInFlight = new Set();
-const WELCOME_GUIDE_VERSION = 2;
+const WELCOME_GUIDE_VERSION = 3;
 const TOS_VERSION = "2026-05-14";
 
 // ---------- Loading state manager for UI feedback ----------
@@ -4449,8 +4448,8 @@ const WELCOME_GUIDE_STEPS = [
   },
   {
     title: "Talk with AI Companion",
-    text: "Use natural language to talk through what is on your mind or ask for a practical next step. The companion can follow up based on what you share.",
-    tip: "Clearing AI chats removes conversation history but keeps saved AI memory. Review that memory in Account → Personalization."
+    text: "Use natural language to talk through what is on your mind or ask for a practical next step. The on-device ONNX model is used when available; Offline AI is available when it is not.",
+    tip: "Clearing AI chats removes conversation context but keeps saved AI memory. Review that memory in Account → Personalization."
   },
   {
     title: "Notice patterns over time",
@@ -4464,8 +4463,8 @@ const WELCOME_GUIDE_STEPS = [
   },
   {
     title: "Make the app yours and manage data",
-    text: "Account → Personalization lets you choose a theme and review AI memory. Account → General includes data export/import and Clear All Data.",
-    tip: "Clear All Data permanently removes saved app data, including friends and AI memory. Export a backup first if you may want your data later."
+    text: "Account → Personalization lets you choose a theme and review AI memory. You can use your own public playlist in Music for a Moment. Account → General includes data export/import and Clear All Data.",
+    tip: "Clear All Data permanently removes saved app data, including friends and AI memory. It requires three confirmations, including typing “delete”, and locks the app while clearing. Export a backup first if you may want your data later."
   },
   {
     title: "Shortcuts and getting help",
@@ -10484,6 +10483,8 @@ let serverTimeOffsetMs = 0;
 let serverTimeSyncedAt = 0;
 let limitCountdownInterval = null;
 let lastFirestoreErrorAlertAt = 0;
+let firestoreOfflineAlertShown = false;
+let firestoreOfflineAlertNeedsRecovery = false;
 let persistedBarGraphs = null;
 let persistedBehaviorPatterns = null;
 const reminderIntervals = new Map();
@@ -11112,6 +11113,12 @@ function isFirestoreOfflineError(err) {
     || /offline|network|failed to fetch|connection (?:dropped|lost|unavailable)/.test(details);
 }
 
+function resetFirestoreOfflineAlert() {
+  if (!firestoreOfflineAlertNeedsRecovery) return;
+  firestoreOfflineAlertShown = false;
+  firestoreOfflineAlertNeedsRecovery = false;
+}
+
 function notifyFirestoreError(err, alreadyLogged = false, options = {}) {
   if (!alreadyLogged) console.error("Firestore operation failed:", err);
   const authUser = auth?.currentUser || null;
@@ -11120,9 +11127,15 @@ function notifyFirestoreError(err, alreadyLogged = false, options = {}) {
     return;
   }
   const isOfflineError = isFirestoreOfflineError(err);
+  if (isOfflineError) activateLocalAiOfflineMode();
   if (isOfflineError && options.suppressOfflineAlert) return;
+  if (isOfflineError && firestoreOfflineAlertShown) return;
   const now = Date.now();
-  if (now - lastFirestoreErrorAlertAt > 4000) {
+  if (isOfflineError || now - lastFirestoreErrorAlertAt > 4000) {
+    if (isOfflineError) {
+      firestoreOfflineAlertShown = true;
+      firestoreOfflineAlertNeedsRecovery = true;
+    }
     const title = isOfflineError
       ? navigator.onLine === false ? "You're offline" : "Connection unavailable"
       : "Something went wrong";
@@ -18332,6 +18345,8 @@ const AI_ABUSE_COOLDOWN_BASE = [
 const LOCAL_AI_MODEL_ID = "onnx-community/LFM2.5-350M-ONNX";
 const LOCAL_AI_TRANSFORMERS_URL = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/+esm";
 const LOCAL_AI_RECONNECT_DELAY_MS = 1600;
+const LOCAL_AI_CACHE_REFRESH_INTERVAL_MS = 90 * 24 * 60 * 60 * 1000;
+const LOCAL_AI_CACHE_STATE_STORAGE_KEY = "lumevine.localAiCacheState.v1";
 const AI_LOADING_PROGRESS_START = 45;
 const AI_LOADING_PROGRESS_RANGE = 50;
 const AI_OFFLINE_CHAT_ERROR = "I couldn't sync that just now because your connection dropped. We've switched to Offline AI—the built-in assistant can still help with supported tasks. Your ONNX AI will reload in the background once you're online again. We can keep going with Offline AI in the meantime.";
@@ -18342,6 +18357,11 @@ let localAiOfflineMode = typeof navigator !== "undefined" && navigator.onLine ==
 let localAiInitializationFailed = false;
 let localAiReconnectReloadTimer = null;
 let localAiReconnectReloadPending = false;
+let firestoreConnectivityUnsubscribe = null;
+let firestoreConnectivityUserId = "";
+let firestoreConnectivityHasServerSnapshot = false;
+let firestoreConnectivityOffline = false;
+let firestoreConnectivityInitialTimeout = null;
 const localAiDownloadFiles = new Map();
 let localAiCachedFiles = null;
 let localAiLastProgressMessage = "";
@@ -18357,6 +18377,103 @@ function updateOfflineAiBadge() {
   badge.setAttribute("aria-label", isOfflineAi
     ? "Offline AI is active. The built-in rule-based assistant is being used."
     : "");
+}
+
+function activateLocalAiOfflineMode() {
+  if (firestoreConnectivityUserId) firestoreConnectivityOffline = true;
+  if (localAiReconnectReloadTimer) {
+    window.clearTimeout(localAiReconnectReloadTimer);
+    localAiReconnectReloadTimer = null;
+  }
+  localAiReconnectReloadPending = false;
+  localAiOfflineMode = true;
+  localAiPipeline = null;
+  localAiInitializationFailed = false;
+  updateOfflineAiBadge();
+}
+
+function stopFirestoreConnectivityMonitor() {
+  if (firestoreConnectivityUnsubscribe) {
+    firestoreConnectivityUnsubscribe();
+    firestoreConnectivityUnsubscribe = null;
+  }
+  if (firestoreConnectivityInitialTimeout) {
+    window.clearTimeout(firestoreConnectivityInitialTimeout);
+    firestoreConnectivityInitialTimeout = null;
+  }
+  firestoreConnectivityUserId = "";
+  firestoreConnectivityHasServerSnapshot = false;
+  firestoreConnectivityOffline = false;
+}
+
+function startFirestoreConnectivityMonitor(userId) {
+  const targetUid = String(userId || "").trim();
+  if (!targetUid || firestoreConnectivityUserId === targetUid) return;
+
+  stopFirestoreConnectivityMonitor();
+  firestoreConnectivityUserId = targetUid;
+  const isCurrentUser = () => auth.currentUser?.uid === targetUid
+    && firestoreConnectivityUserId === targetUid;
+  const reportConnectionLoss = (err) => {
+    if (!isCurrentUser() || firestoreConnectivityOffline) return;
+    firestoreConnectivityOffline = true;
+    notifyFirestoreError(err, true);
+  };
+
+  if (navigator.onLine === false) {
+    reportConnectionLoss({
+      code: "unavailable",
+      message: "The device is offline."
+    });
+  }
+
+  firestoreConnectivityInitialTimeout = window.setTimeout(() => {
+    firestoreConnectivityInitialTimeout = null;
+    if (!isCurrentUser() || firestoreConnectivityHasServerSnapshot) return;
+    reportConnectionLoss({
+      code: "unavailable",
+      message: "Firestore has not connected yet."
+    });
+  }, 15000);
+
+  firestoreConnectivityUnsubscribe = onSnapshot(
+    doc(db, "users", targetUid, "settings", "timeSync"),
+    { includeMetadataChanges: true },
+    (snapshot) => {
+      if (!isCurrentUser()) return;
+      if (snapshot.metadata.fromCache) {
+        if (firestoreConnectivityHasServerSnapshot) {
+          reportConnectionLoss({
+            code: "unavailable",
+            message: "The Firestore connection was lost."
+          });
+        }
+        return;
+      }
+
+      firestoreConnectivityHasServerSnapshot = true;
+      if (firestoreConnectivityInitialTimeout) {
+        window.clearTimeout(firestoreConnectivityInitialTimeout);
+        firestoreConnectivityInitialTimeout = null;
+      }
+      const connectionRecovered = firestoreConnectivityOffline;
+      firestoreConnectivityOffline = false;
+      resetFirestoreOfflineAlert();
+      if (connectionRecovered || localAiOfflineMode) {
+        localAiOfflineMode = true;
+        localAiInitializationFailed = false;
+        updateOfflineAiBadge();
+        scheduleLocalAiReconnectReload();
+      }
+    },
+    (err) => {
+      if (isFirestoreOfflineError(err)) {
+        reportConnectionLoss(err);
+      } else {
+        structuredLog("warn", "firestore.connectivity_monitor", err?.message || String(err));
+      }
+    }
+  );
 }
 
 function waitForLocalAiOrOffline(initializationPromise) {
@@ -18425,18 +18542,11 @@ async function getCachedLocalAiFiles(cacheKey) {
   try {
     const cache = await caches.open(cacheKey);
     const requests = await cache.keys();
-    const modelPathMarker = `/${LOCAL_AI_MODEL_ID}/`;
     const cachedFiles = new Set();
 
     requests.forEach((request) => {
-      const pathname = decodeURIComponent(new URL(request.url).pathname);
-      const modelPathIndex = pathname.indexOf(modelPathMarker);
-      if (modelPathIndex < 0) return;
-
-      const resourcePath = pathname.slice(modelPathIndex + modelPathMarker.length).split("/");
-      if (resourcePath[0] === "resolve" && resourcePath.length > 2) {
-        cachedFiles.add(resourcePath.slice(2).join("/"));
-      }
+      const file = getLocalAiCachedFilePath(request);
+      if (file) cachedFiles.add(file);
     });
 
     return cachedFiles;
@@ -18445,6 +18555,126 @@ async function getCachedLocalAiFiles(cacheKey) {
       model: LOCAL_AI_MODEL_ID
     });
     return null;
+  }
+}
+
+function getLocalAiCachedFilePath(request) {
+  const pathname = decodeURIComponent(new URL(request.url).pathname);
+  const modelPathMarker = `/${LOCAL_AI_MODEL_ID}/`;
+  const modelPathIndex = pathname.indexOf(modelPathMarker);
+  if (modelPathIndex < 0) return "";
+
+  const resourcePath = pathname.slice(modelPathIndex + modelPathMarker.length).split("/");
+  return resourcePath[0] === "resolve" && resourcePath.length > 2
+    ? resourcePath.slice(2).join("/")
+    : "";
+}
+
+function readLocalAiCacheState() {
+  let serialized;
+  try {
+    serialized = window.localStorage.getItem(LOCAL_AI_CACHE_STATE_STORAGE_KEY);
+  } catch (error) {
+    structuredLog("warn", "ai.local.cache_state_read_failed", error?.message || String(error));
+    return { available: false, state: null };
+  }
+  if (!serialized) return { available: true, state: null };
+
+  try {
+    const state = JSON.parse(serialized);
+    return {
+      available: true,
+      state: state && typeof state === "object" && !Array.isArray(state) ? state : null
+    };
+  } catch (error) {
+    structuredLog("warn", "ai.local.cache_state_invalid", error?.message || String(error));
+    return { available: true, state: null };
+  }
+}
+
+function writeLocalAiCacheState(state) {
+  try {
+    window.localStorage.setItem(LOCAL_AI_CACHE_STATE_STORAGE_KEY, JSON.stringify(state));
+    return true;
+  } catch (error) {
+    structuredLog("warn", "ai.local.cache_state_write_failed", error?.message || String(error));
+    return false;
+  }
+}
+
+function configureLocalAiCache(transformers) {
+  const defaultCacheKey = String(transformers.env.cacheKey || "");
+  const stored = readLocalAiCacheState();
+  if (!stored.available || !defaultCacheKey) {
+    return { refreshPending: false };
+  }
+
+  const state = stored.state || {};
+  const cacheKeyPrefix = `${defaultCacheKey}-lumevine-`;
+  const storedCacheKey = typeof state.cacheKey === "string" ? state.cacheKey : "";
+  const activeCacheKey = storedCacheKey === defaultCacheKey || storedCacheKey.startsWith(cacheKeyPrefix)
+    ? storedCacheKey
+    : defaultCacheKey;
+  const refreshedAt = Number(state.refreshedAt);
+  const now = Date.now();
+  const refreshDue = !Number.isFinite(refreshedAt)
+    || refreshedAt <= 0
+    || refreshedAt > now
+    || now - refreshedAt >= LOCAL_AI_CACHE_REFRESH_INTERVAL_MS;
+  const storedPendingCacheKey = typeof state.pendingCacheKey === "string" ? state.pendingCacheKey : "";
+  const existingPendingCacheKey = storedPendingCacheKey.startsWith(cacheKeyPrefix)
+    ? storedPendingCacheKey
+    : "";
+
+  if (!refreshDue && !existingPendingCacheKey) {
+    transformers.env.cacheKey = activeCacheKey;
+    return { refreshPending: false };
+  }
+
+  const pendingCacheKey = existingPendingCacheKey
+    || `${defaultCacheKey}-lumevine-${now}`;
+  if (!existingPendingCacheKey && !writeLocalAiCacheState({
+    cacheKey: activeCacheKey,
+    refreshedAt: Number.isFinite(refreshedAt) && refreshedAt > 0 ? refreshedAt : 0,
+    pendingCacheKey
+  })) {
+    transformers.env.cacheKey = activeCacheKey;
+    return { refreshPending: false };
+  }
+
+  transformers.env.cacheKey = pendingCacheKey;
+  return {
+    refreshPending: true,
+    previousCacheKey: activeCacheKey,
+    pendingCacheKey
+  };
+}
+
+async function removeCachedLocalAiFiles(cacheKey) {
+  if (!cacheKey || typeof caches === "undefined") return;
+
+  try {
+    const cache = await caches.open(cacheKey);
+    const requests = await cache.keys();
+    const modelRequests = requests.filter((request) => getLocalAiCachedFilePath(request));
+    await Promise.all(modelRequests.map((request) => cache.delete(request)));
+    if (!(await cache.keys()).length) await caches.delete(cacheKey);
+  } catch (error) {
+    structuredLog("warn", "ai.local.cache_cleanup_failed", error?.message || String(error), {
+      model: LOCAL_AI_MODEL_ID
+    });
+  }
+}
+
+async function completeLocalAiCacheRefresh(cachePlan) {
+  if (!cachePlan?.refreshPending) return;
+
+  const saved = writeLocalAiCacheState({
+    cacheKey: cachePlan.pendingCacheKey,
+    refreshedAt: Date.now()
+  });
+  if (saved && cachePlan.previousCacheKey !== cachePlan.pendingCacheKey) {
+    await removeCachedLocalAiFiles(cachePlan.previousCacheKey);
   }
 }
 
@@ -18509,7 +18739,7 @@ function notifyLocalAiFallbackIfNeeded() {
 }
 
 function finishLocalAiReconnectReload() {
-  if (navigator.onLine === false || !localAiPipeline) return;
+  if (navigator.onLine === false || firestoreConnectivityOffline || !localAiPipeline) return;
   const wasReconnectPending = localAiReconnectReloadPending;
   localAiReconnectReloadPending = false;
   localAiOfflineMode = false;
@@ -18519,7 +18749,7 @@ function finishLocalAiReconnectReload() {
 
 function startLocalAiReconnectReload() {
   localAiReconnectReloadTimer = null;
-  if (navigator.onLine === false) {
+  if (navigator.onLine === false || firestoreConnectivityOffline) {
     localAiReconnectReloadPending = false;
     return;
   }
@@ -18558,7 +18788,10 @@ function scheduleLocalAiReconnectReload() {
 }
 
 function initializeLocalAiModel(options = {}) {
-  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+  if (
+    (typeof navigator !== "undefined" && navigator.onLine === false)
+    || firestoreConnectivityOffline
+  ) {
     localAiOfflineMode = true;
     updateOfflineAiBadge();
     return Promise.resolve(false);
@@ -18582,6 +18815,7 @@ function initializeLocalAiModel(options = {}) {
       const transformers = await import(LOCAL_AI_TRANSFORMERS_URL);
       transformers.env.useBrowserCache = true;
       transformers.env.useWasmCache = true;
+      const cachePlan = configureLocalAiCache(transformers);
       localAiCachedFiles = await getCachedLocalAiFiles(transformers.env.cacheKey);
 
       const modelOptions = {
@@ -18612,11 +18846,19 @@ function initializeLocalAiModel(options = {}) {
         );
       }
 
+      await completeLocalAiCacheRefresh(cachePlan);
+
       if (navigator.onLine === false) {
         localAiPipeline = null;
         localAiOfflineMode = true;
         updateOfflineAiBadge();
         return false;
+      }
+
+      if (firestoreConnectivityOffline) {
+        localAiOfflineMode = true;
+        updateOfflineAiBadge();
+        return true;
       }
 
       localAiOfflineMode = false;
@@ -18644,14 +18886,14 @@ function initializeLocalAiModel(options = {}) {
 }
 
 window.addEventListener("offline", () => {
-  if (localAiReconnectReloadTimer) {
-    window.clearTimeout(localAiReconnectReloadTimer);
-    localAiReconnectReloadTimer = null;
+  if (firestoreConnectivityUserId) firestoreConnectivityOffline = true;
+  activateLocalAiOfflineMode();
+  if (auth.currentUser?.uid) {
+    notifyFirestoreError({
+      code: "unavailable",
+      message: "The device is offline."
+    }, true);
   }
-  localAiReconnectReloadPending = false;
-  localAiOfflineMode = true;
-  localAiPipeline = null;
-  updateOfflineAiBadge();
 });
 
 window.addEventListener("online", () => {
@@ -18659,7 +18901,7 @@ window.addEventListener("online", () => {
   localAiPipeline = null;
   localAiInitializationFailed = false;
   updateOfflineAiBadge();
-  scheduleLocalAiReconnectReload();
+  if (!firestoreConnectivityOffline) scheduleLocalAiReconnectReload();
 });
 
 document.addEventListener("visibilitychange", () => {
@@ -24154,6 +24396,15 @@ async function loadSpotifyPlaylist(userId) {
     if (!setting.exists) return;
 
     const playlistId = parseSpotifyPlaylistId(setting.data?.playlistId);
+    if (playlistId === LEGACY_DEFAULT_SPOTIFY_PLAYLIST_ID) {
+      await fsDeleteDoc(doc(db, "users", safeUserId, "settings", "spotifyPlaylist"));
+      if (
+        requestSequence !== spotifyPlaylistLoadSequence
+        || auth.currentUser?.uid !== safeUserId
+      ) return;
+      structuredLog("info", "spotify.playlist.legacy_default_removed", "Removed the retired default playlist override", { userId: safeUserId });
+      return;
+    }
     if (!playlistId) {
       structuredLog("warn", "spotify.playlist.invalid_saved_value", "Saved playlist setting is not a valid Spotify playlist ID", { userId: safeUserId });
       showToast("Your saved Spotify playlist could not be opened. The default playlist is active.");

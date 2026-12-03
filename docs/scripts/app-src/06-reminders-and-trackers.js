@@ -700,6 +700,15 @@ async function loadSpotifyPlaylist(userId) {
     if (!setting.exists) return;
 
     const playlistId = parseSpotifyPlaylistId(setting.data?.playlistId);
+    if (playlistId === LEGACY_DEFAULT_SPOTIFY_PLAYLIST_ID) {
+      await fsDeleteDoc(doc(db, "users", safeUserId, "settings", "spotifyPlaylist"));
+      if (
+        requestSequence !== spotifyPlaylistLoadSequence
+        || auth.currentUser?.uid !== safeUserId
+      ) return;
+      structuredLog("info", "spotify.playlist.legacy_default_removed", "Removed the retired default playlist override", { userId: safeUserId });
+      return;
+    }
     if (!playlistId) {
       structuredLog("warn", "spotify.playlist.invalid_saved_value", "Saved playlist setting is not a valid Spotify playlist ID", { userId: safeUserId });
       showToast("Your saved Spotify playlist could not be opened. The default playlist is active.");

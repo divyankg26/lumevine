@@ -161,6 +161,8 @@ const AI_ABUSE_COOLDOWN_BASE = [
 const LOCAL_AI_MODEL_ID = "onnx-community/LFM2.5-350M-ONNX";
 const LOCAL_AI_TRANSFORMERS_URL = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/+esm";
 const LOCAL_AI_RECONNECT_DELAY_MS = 1600;
+const LOCAL_AI_CACHE_REFRESH_INTERVAL_MS = 90 * 24 * 60 * 60 * 1000;
+const LOCAL_AI_CACHE_STATE_STORAGE_KEY = "lumevine.localAiCacheState.v1";
 const AI_LOADING_PROGRESS_START = 45;
 const AI_LOADING_PROGRESS_RANGE = 50;
 const AI_OFFLINE_CHAT_ERROR = "I couldn't sync that just now because your connection dropped. We've switched to Offline AI—the built-in assistant can still help with supported tasks. Your ONNX AI will reload in the background once you're online again. We can keep going with Offline AI in the meantime.";
@@ -171,6 +173,11 @@ let localAiOfflineMode = typeof navigator !== "undefined" && navigator.onLine ==
 let localAiInitializationFailed = false;
 let localAiReconnectReloadTimer = null;
 let localAiReconnectReloadPending = false;
+let firestoreConnectivityUnsubscribe = null;
+let firestoreConnectivityUserId = "";
+let firestoreConnectivityHasServerSnapshot = false;
+let firestoreConnectivityOffline = false;
+let firestoreConnectivityInitialTimeout = null;
 const localAiDownloadFiles = new Map();
 let localAiCachedFiles = null;
 let localAiLastProgressMessage = "";
@@ -186,6 +193,103 @@ function updateOfflineAiBadge() {
   badge.setAttribute("aria-label", isOfflineAi
     ? "Offline AI is active. The built-in rule-based assistant is being used."
     : "");
+}
+
+function activateLocalAiOfflineMode() {
+  if (firestoreConnectivityUserId) firestoreConnectivityOffline = true;
+  if (localAiReconnectReloadTimer) {
+    window.clearTimeout(localAiReconnectReloadTimer);
+    localAiReconnectReloadTimer = null;
+  }
+  localAiReconnectReloadPending = false;
+  localAiOfflineMode = true;
+  localAiPipeline = null;
+  localAiInitializationFailed = false;
+  updateOfflineAiBadge();
+}
+
+function stopFirestoreConnectivityMonitor() {
+  if (firestoreConnectivityUnsubscribe) {
+    firestoreConnectivityUnsubscribe();
+    firestoreConnectivityUnsubscribe = null;
+  }
+  if (firestoreConnectivityInitialTimeout) {
+    window.clearTimeout(firestoreConnectivityInitialTimeout);
+    firestoreConnectivityInitialTimeout = null;
+  }
+  firestoreConnectivityUserId = "";
+  firestoreConnectivityHasServerSnapshot = false;
+  firestoreConnectivityOffline = false;
+}
+
+function startFirestoreConnectivityMonitor(userId) {
+  const targetUid = String(userId || "").trim();
+  if (!targetUid || firestoreConnectivityUserId === targetUid) return;
+
+  stopFirestoreConnectivityMonitor();
+  firestoreConnectivityUserId = targetUid;
+  const isCurrentUser = () => auth.currentUser?.uid === targetUid
+    && firestoreConnectivityUserId === targetUid;
+  const reportConnectionLoss = (err) => {
+    if (!isCurrentUser() || firestoreConnectivityOffline) return;
+    firestoreConnectivityOffline = true;
+    notifyFirestoreError(err, true);
+  };
+
+  if (navigator.onLine === false) {
+    reportConnectionLoss({
+      code: "unavailable",
+      message: "The device is offline."
+    });
+  }
+
+  firestoreConnectivityInitialTimeout = window.setTimeout(() => {
+    firestoreConnectivityInitialTimeout = null;
+    if (!isCurrentUser() || firestoreConnectivityHasServerSnapshot) return;
+    reportConnectionLoss({
+      code: "unavailable",
+      message: "Firestore has not connected yet."
+    });
+  }, 15000);
+
+  firestoreConnectivityUnsubscribe = onSnapshot(
+    doc(db, "users", targetUid, "settings", "timeSync"),
+    { includeMetadataChanges: true },
+    (snapshot) => {
+      if (!isCurrentUser()) return;
+      if (snapshot.metadata.fromCache) {
+        if (firestoreConnectivityHasServerSnapshot) {
+          reportConnectionLoss({
+            code: "unavailable",
+            message: "The Firestore connection was lost."
+          });
+        }
+        return;
+      }
+
+      firestoreConnectivityHasServerSnapshot = true;
+      if (firestoreConnectivityInitialTimeout) {
+        window.clearTimeout(firestoreConnectivityInitialTimeout);
+        firestoreConnectivityInitialTimeout = null;
+      }
+      const connectionRecovered = firestoreConnectivityOffline;
+      firestoreConnectivityOffline = false;
+      resetFirestoreOfflineAlert();
+      if (connectionRecovered || localAiOfflineMode) {
+        localAiOfflineMode = true;
+        localAiInitializationFailed = false;
+        updateOfflineAiBadge();
+        scheduleLocalAiReconnectReload();
+      }
+    },
+    (err) => {
+      if (isFirestoreOfflineError(err)) {
+        reportConnectionLoss(err);
+      } else {
+        structuredLog("warn", "firestore.connectivity_monitor", err?.message || String(err));
+      }
+    }
+  );
 }
 
 function waitForLocalAiOrOffline(initializationPromise) {
@@ -254,18 +358,11 @@ async function getCachedLocalAiFiles(cacheKey) {
   try {
     const cache = await caches.open(cacheKey);
     const requests = await cache.keys();
-    const modelPathMarker = `/${LOCAL_AI_MODEL_ID}/`;
     const cachedFiles = new Set();
 
     requests.forEach((request) => {
-      const pathname = decodeURIComponent(new URL(request.url).pathname);
-      const modelPathIndex = pathname.indexOf(modelPathMarker);
-      if (modelPathIndex < 0) return;
-
-      const resourcePath = pathname.slice(modelPathIndex + modelPathMarker.length).split("/");
-      if (resourcePath[0] === "resolve" && resourcePath.length > 2) {
-        cachedFiles.add(resourcePath.slice(2).join("/"));
-      }
+      const file = getLocalAiCachedFilePath(request);
+      if (file) cachedFiles.add(file);
     });
 
     return cachedFiles;
@@ -274,6 +371,126 @@ async function getCachedLocalAiFiles(cacheKey) {
       model: LOCAL_AI_MODEL_ID
     });
     return null;
+  }
+}
+
+function getLocalAiCachedFilePath(request) {
+  const pathname = decodeURIComponent(new URL(request.url).pathname);
+  const modelPathMarker = `/${LOCAL_AI_MODEL_ID}/`;
+  const modelPathIndex = pathname.indexOf(modelPathMarker);
+  if (modelPathIndex < 0) return "";
+
+  const resourcePath = pathname.slice(modelPathIndex + modelPathMarker.length).split("/");
+  return resourcePath[0] === "resolve" && resourcePath.length > 2
+    ? resourcePath.slice(2).join("/")
+    : "";
+}
+
+function readLocalAiCacheState() {
+  let serialized;
+  try {
+    serialized = window.localStorage.getItem(LOCAL_AI_CACHE_STATE_STORAGE_KEY);
+  } catch (error) {
+    structuredLog("warn", "ai.local.cache_state_read_failed", error?.message || String(error));
+    return { available: false, state: null };
+  }
+  if (!serialized) return { available: true, state: null };
+
+  try {
+    const state = JSON.parse(serialized);
+    return {
+      available: true,
+      state: state && typeof state === "object" && !Array.isArray(state) ? state : null
+    };
+  } catch (error) {
+    structuredLog("warn", "ai.local.cache_state_invalid", error?.message || String(error));
+    return { available: true, state: null };
+  }
+}
+
+function writeLocalAiCacheState(state) {
+  try {
+    window.localStorage.setItem(LOCAL_AI_CACHE_STATE_STORAGE_KEY, JSON.stringify(state));
+    return true;
+  } catch (error) {
+    structuredLog("warn", "ai.local.cache_state_write_failed", error?.message || String(error));
+    return false;
+  }
+}
+
+function configureLocalAiCache(transformers) {
+  const defaultCacheKey = String(transformers.env.cacheKey || "");
+  const stored = readLocalAiCacheState();
+  if (!stored.available || !defaultCacheKey) {
+    return { refreshPending: false };
+  }
+
+  const state = stored.state || {};
+  const cacheKeyPrefix = `${defaultCacheKey}-lumevine-`;
+  const storedCacheKey = typeof state.cacheKey === "string" ? state.cacheKey : "";
+  const activeCacheKey = storedCacheKey === defaultCacheKey || storedCacheKey.startsWith(cacheKeyPrefix)
+    ? storedCacheKey
+    : defaultCacheKey;
+  const refreshedAt = Number(state.refreshedAt);
+  const now = Date.now();
+  const refreshDue = !Number.isFinite(refreshedAt)
+    || refreshedAt <= 0
+    || refreshedAt > now
+    || now - refreshedAt >= LOCAL_AI_CACHE_REFRESH_INTERVAL_MS;
+  const storedPendingCacheKey = typeof state.pendingCacheKey === "string" ? state.pendingCacheKey : "";
+  const existingPendingCacheKey = storedPendingCacheKey.startsWith(cacheKeyPrefix)
+    ? storedPendingCacheKey
+    : "";
+
+  if (!refreshDue && !existingPendingCacheKey) {
+    transformers.env.cacheKey = activeCacheKey;
+    return { refreshPending: false };
+  }
+
+  const pendingCacheKey = existingPendingCacheKey
+    || `${defaultCacheKey}-lumevine-${now}`;
+  if (!existingPendingCacheKey && !writeLocalAiCacheState({
+    cacheKey: activeCacheKey,
+    refreshedAt: Number.isFinite(refreshedAt) && refreshedAt > 0 ? refreshedAt : 0,
+    pendingCacheKey
+  })) {
+    transformers.env.cacheKey = activeCacheKey;
+    return { refreshPending: false };
+  }
+
+  transformers.env.cacheKey = pendingCacheKey;
+  return {
+    refreshPending: true,
+    previousCacheKey: activeCacheKey,
+    pendingCacheKey
+  };
+}
+
+async function removeCachedLocalAiFiles(cacheKey) {
+  if (!cacheKey || typeof caches === "undefined") return;
+
+  try {
+    const cache = await caches.open(cacheKey);
+    const requests = await cache.keys();
+    const modelRequests = requests.filter((request) => getLocalAiCachedFilePath(request));
+    await Promise.all(modelRequests.map((request) => cache.delete(request)));
+    if (!(await cache.keys()).length) await caches.delete(cacheKey);
+  } catch (error) {
+    structuredLog("warn", "ai.local.cache_cleanup_failed", error?.message || String(error), {
+      model: LOCAL_AI_MODEL_ID
+    });
+  }
+}
+
+async function completeLocalAiCacheRefresh(cachePlan) {
+  if (!cachePlan?.refreshPending) return;
+
+  const saved = writeLocalAiCacheState({
+    cacheKey: cachePlan.pendingCacheKey,
+    refreshedAt: Date.now()
+  });
+  if (saved && cachePlan.previousCacheKey !== cachePlan.pendingCacheKey) {
+    await removeCachedLocalAiFiles(cachePlan.previousCacheKey);
   }
 }
 
@@ -338,7 +555,7 @@ function notifyLocalAiFallbackIfNeeded() {
 }
 
 function finishLocalAiReconnectReload() {
-  if (navigator.onLine === false || !localAiPipeline) return;
+  if (navigator.onLine === false || firestoreConnectivityOffline || !localAiPipeline) return;
   const wasReconnectPending = localAiReconnectReloadPending;
   localAiReconnectReloadPending = false;
   localAiOfflineMode = false;
@@ -348,7 +565,7 @@ function finishLocalAiReconnectReload() {
 
 function startLocalAiReconnectReload() {
   localAiReconnectReloadTimer = null;
-  if (navigator.onLine === false) {
+  if (navigator.onLine === false || firestoreConnectivityOffline) {
     localAiReconnectReloadPending = false;
     return;
   }
@@ -387,7 +604,10 @@ function scheduleLocalAiReconnectReload() {
 }
 
 function initializeLocalAiModel(options = {}) {
-  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+  if (
+    (typeof navigator !== "undefined" && navigator.onLine === false)
+    || firestoreConnectivityOffline
+  ) {
     localAiOfflineMode = true;
     updateOfflineAiBadge();
     return Promise.resolve(false);
@@ -411,6 +631,7 @@ function initializeLocalAiModel(options = {}) {
       const transformers = await import(LOCAL_AI_TRANSFORMERS_URL);
       transformers.env.useBrowserCache = true;
       transformers.env.useWasmCache = true;
+      const cachePlan = configureLocalAiCache(transformers);
       localAiCachedFiles = await getCachedLocalAiFiles(transformers.env.cacheKey);
 
       const modelOptions = {
@@ -441,11 +662,19 @@ function initializeLocalAiModel(options = {}) {
         );
       }
 
+      await completeLocalAiCacheRefresh(cachePlan);
+
       if (navigator.onLine === false) {
         localAiPipeline = null;
         localAiOfflineMode = true;
         updateOfflineAiBadge();
         return false;
+      }
+
+      if (firestoreConnectivityOffline) {
+        localAiOfflineMode = true;
+        updateOfflineAiBadge();
+        return true;
       }
 
       localAiOfflineMode = false;
@@ -473,14 +702,14 @@ function initializeLocalAiModel(options = {}) {
 }
 
 window.addEventListener("offline", () => {
-  if (localAiReconnectReloadTimer) {
-    window.clearTimeout(localAiReconnectReloadTimer);
-    localAiReconnectReloadTimer = null;
+  if (firestoreConnectivityUserId) firestoreConnectivityOffline = true;
+  activateLocalAiOfflineMode();
+  if (auth.currentUser?.uid) {
+    notifyFirestoreError({
+      code: "unavailable",
+      message: "The device is offline."
+    }, true);
   }
-  localAiReconnectReloadPending = false;
-  localAiOfflineMode = true;
-  localAiPipeline = null;
-  updateOfflineAiBadge();
 });
 
 window.addEventListener("online", () => {
@@ -488,7 +717,7 @@ window.addEventListener("online", () => {
   localAiPipeline = null;
   localAiInitializationFailed = false;
   updateOfflineAiBadge();
-  scheduleLocalAiReconnectReload();
+  if (!firestoreConnectivityOffline) scheduleLocalAiReconnectReload();
 });
 
 document.addEventListener("visibilitychange", () => {

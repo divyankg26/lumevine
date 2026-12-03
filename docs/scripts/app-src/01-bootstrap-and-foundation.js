@@ -87,6 +87,7 @@ let transferDb = null;
 const IMPORT_SECURITY_ALERT_TYPE = "source_snapshot_imported";
 const PENDING_REQUEST_LOGIN_ALERT_FLAG_KEY = "lumevine_pending_request_login_alert";
 const DEFAULT_SPOTIFY_PLAYLIST_ID = "37i9dQZF1DX3rxVfibe1L0";
+const LEGACY_DEFAULT_SPOTIFY_PLAYLIST_ID = "0AVhM00sk7M5TKVFgK5xKd";
 let currentSpotifyPlaylistId = DEFAULT_SPOTIFY_PLAYLIST_ID;
 let spotifyPlaylistLoadSequence = 0;
 let spotifyPlaylistSaveInFlight = false;
@@ -1877,33 +1878,29 @@ updateAccountButtonScrollState();
 function toggleAccountPanel() {
   if (!accountPanel || !accountOverlay) return;
   const isOpen = accountPanel.style.display === "block";
-  accountPanel.style.display = isOpen ? "none" : "block";
-  accountOverlay.style.display = isOpen ? "none" : "block";
-  if (!isOpen) ensureAppBackGuardState("account-panel", true);
-  if (!isOpen) {
-  }
   if (isOpen) {
-    accountPanel.scrollTop = 0;
+    closeAccountPanel();
     return;
   }
 
+  accountPanel.style.display = "block";
+  accountOverlay.style.display = "block";
+  ensureAppBackGuardState("account-panel", true);
+  setAccountTab("general");
   accountPanel.scrollTop = 0;
-  if (!isOpen) {
-    setAccountTab("general");
-    const user = auth.currentUser;
-    if (user?.uid) {
-      loadFriendRequests(user.uid);
-      loadSentFriendRequests(user.uid);
-      loadFriendsInsights(user.uid);
-    }
+  const user = auth.currentUser;
+  if (user?.uid) {
+    loadFriendRequests(user.uid);
+    loadSentFriendRequests(user.uid);
+    loadFriendsInsights(user.uid);
   }
 }
 
 function closeAccountPanel() {
   if (!accountPanel || !accountOverlay) return;
-  accountPanel.scrollTop = 0;
   accountPanel.style.display = "none";
   accountOverlay.style.display = "none";
+  accountPanel.scrollTop = 0;
 }
 
 function setAccountTab(tabKey = "general") {
@@ -2499,10 +2496,10 @@ async function clearAllAccountData() {
     if (!warningTwo) return;
 
     const typedConfirmation = await appPrompt(
-      "Type delete exactly in lowercase to permanently clear your data.",
+      "Type \"delete\" exactly in lowercase to permanently clear your data.",
       "",
       {
-        title: "Type delete to confirm",
+        title: "Type \"delete\" to confirm",
         eyebrow: "FINAL CONFIRMATION · STEP 3 OF 3",
         confirmText: "Delete all data",
         cancelText: "Cancel",
@@ -2964,6 +2961,7 @@ try {
         clearMoodDailyResetSchedule();
         clearBedtimeReminderSchedule();
         closeBedtimeReminderModal(null, true);
+        stopFirestoreConnectivityMonitor();
         spotifyPlaylistLoadSequence += 1;
         setSpotifyPlaylistId(DEFAULT_SPOTIFY_PLAYLIST_ID);
         closeSpotifyPlaylistModal(null, true);
@@ -3869,6 +3867,7 @@ async function initializeAuthenticatedSessionCore(user) {
     await signOut(auth);
     return;
   }
+  startFirestoreConnectivityMonitor(sessionUserId);
   lastAuthenticatedUserId = sessionUserId;
   burnoutRadarDataReady = false;
   burnoutRadarCalculatedDateKey = "";
@@ -4288,7 +4287,7 @@ let welcomeGuideUserId = "";
 let welcomeGuideCheckedThisSession = false;
 let welcomeGuideCompleting = false;
 const friendRequestActionsInFlight = new Set();
-const WELCOME_GUIDE_VERSION = 2;
+const WELCOME_GUIDE_VERSION = 3;
 const TOS_VERSION = "2026-05-14";
 
 // ---------- Loading state manager for UI feedback ----------
@@ -4449,8 +4448,8 @@ const WELCOME_GUIDE_STEPS = [
   },
   {
     title: "Talk with AI Companion",
-    text: "Use natural language to talk through what is on your mind or ask for a practical next step. The companion can follow up based on what you share.",
-    tip: "Clearing AI chats removes conversation history but keeps saved AI memory. Review that memory in Account → Personalization."
+    text: "Use natural language to talk through what is on your mind or ask for a practical next step. The on-device ONNX model is used when available; Offline AI is available when it is not.",
+    tip: "Clearing AI chats removes conversation context but keeps saved AI memory. Review that memory in Account → Personalization."
   },
   {
     title: "Notice patterns over time",
@@ -4464,8 +4463,8 @@ const WELCOME_GUIDE_STEPS = [
   },
   {
     title: "Make the app yours and manage data",
-    text: "Account → Personalization lets you choose a theme and review AI memory. Account → General includes data export/import and Clear All Data.",
-    tip: "Clear All Data permanently removes saved app data, including friends and AI memory. Export a backup first if you may want your data later."
+    text: "Account → Personalization lets you choose a theme and review AI memory. You can use your own public playlist in Music for a Moment. Account → General includes data export/import and Clear All Data.",
+    tip: "Clear All Data permanently removes saved app data, including friends and AI memory. It requires three confirmations, including typing “delete”, and locks the app while clearing. Export a backup first if you may want your data later."
   },
   {
     title: "Shortcuts and getting help",
