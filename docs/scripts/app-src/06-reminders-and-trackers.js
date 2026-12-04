@@ -687,7 +687,15 @@ function setSpotifyPlaylistError(message = "") {
 
 async function loadSpotifyPlaylist(userId) {
   const safeUserId = String(userId || "").trim();
-  if (!safeUserId || (spotifyPlaylistSaveInFlight && auth.currentUser?.uid === safeUserId)) return;
+  if (!safeUserId) return;
+  const pendingSave = spotifyPlaylistSaveCompletion;
+  if (spotifyPlaylistSaveInFlight && spotifyPlaylistSaveUserId === safeUserId && pendingSave) {
+    void pendingSave.then(() => {
+      if (auth.currentUser?.uid === safeUserId) void loadSpotifyPlaylist(safeUserId);
+    });
+    return;
+  }
+  if (auth.currentUser?.uid !== safeUserId) return;
   const requestSequence = ++spotifyPlaylistLoadSequence;
 
   try {
@@ -764,6 +772,12 @@ async function saveSpotifyPlaylist() {
   }
 
   const saveButton = document.getElementById("spotifyPlaylistSaveBtn");
+  let resolveSaveCompletion;
+  const saveCompletion = new Promise((resolve) => {
+    resolveSaveCompletion = resolve;
+  });
+  spotifyPlaylistSaveCompletion = saveCompletion;
+  spotifyPlaylistSaveUserId = user.uid;
   spotifyPlaylistLoadSequence += 1;
   spotifyPlaylistSaveInFlight = true;
   if (saveButton) saveButton.disabled = true;
@@ -783,6 +797,11 @@ async function saveSpotifyPlaylist() {
     setSpotifyPlaylistError("The playlist could not be saved. Check your connection and try again.");
   } finally {
     spotifyPlaylistSaveInFlight = false;
+    resolveSaveCompletion();
+    if (spotifyPlaylistSaveCompletion === saveCompletion) {
+      spotifyPlaylistSaveCompletion = null;
+      spotifyPlaylistSaveUserId = "";
+    }
     if (saveButton) saveButton.disabled = false;
     updateSpotifyPlaylistUI();
   }

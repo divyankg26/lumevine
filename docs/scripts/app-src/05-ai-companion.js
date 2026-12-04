@@ -415,6 +415,28 @@ function setDashboardAiProgress(message, percentage = null, isComplete = false) 
   track.setAttribute("aria-valuenow", String(overallPercentage));
 }
 
+function resetDashboardLoadingProgress() {
+  stopDashboardLoadingMessageSequence();
+  localAiLastProgressMessage = "";
+  localAiLastProgressPercentage = 0;
+  localAiMaximumProgressPercentage = 0;
+
+  const heading = document.getElementById("dashboardLoadingMessage");
+  const caption = document.getElementById("dashboardLoadingCaption");
+  const track = document.getElementById("dashboardLoadingTrack");
+  const fill = document.getElementById("dashboardLoadingFill");
+  if (!heading || !caption || !track || !fill) return;
+
+  track.classList.remove("is-dashboard-ready", "is-ai-loading");
+  track.setAttribute("aria-label", "Dashboard loading progress");
+  track.setAttribute("aria-valuetext", "Preparing your dashboard");
+  track.removeAttribute("aria-valuenow");
+  heading.textContent = "Getting your dashboard ready";
+  caption.textContent = "Gathering the pieces that make today yours.";
+  delete fill.dataset.indeterminate;
+  fill.style.removeProperty("width");
+}
+
 function completeDashboardLoadingProgress() {
   const track = document.getElementById("dashboardLoadingTrack");
   const fill = document.getElementById("dashboardLoadingFill");

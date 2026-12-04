@@ -91,6 +91,8 @@ const LEGACY_DEFAULT_SPOTIFY_PLAYLIST_ID = "0AVhM00sk7M5TKVFgK5xKd";
 let currentSpotifyPlaylistId = DEFAULT_SPOTIFY_PLAYLIST_ID;
 let spotifyPlaylistLoadSequence = 0;
 let spotifyPlaylistSaveInFlight = false;
+let spotifyPlaylistSaveCompletion = null;
+let spotifyPlaylistSaveUserId = "";
 
 let pendingRequestLoginAlertArmedMemory = false;
 
@@ -1242,8 +1244,7 @@ function openThemeSetupModal(userId = "") {
   if (!themeSetupModal) return Promise.resolve(false);
   if (themeSetupPromise) return themeSetupPromise;
   themeSetupUserId = String(userId || auth.currentUser?.uid || "").trim();
-  if (dashboard) dashboard.style.display = "none";
-  if (accountBtn) accountBtn.style.display = "none";
+  hideDashboardLoadingShell();
   themeSetupModal.style.display = "flex";
   ensureAppBackGuardState("theme-setup", true);
   themeSetupPromise = new Promise((resolve) => {
@@ -1736,6 +1737,10 @@ document.documentElement.classList.add("splash-active");
 document.body.classList.add("splash-active");
 if ("scrollRestoration" in history) history.scrollRestoration = "manual";
 let splashRemoved = false;
+let splashRemovedAtMs = 0;
+let dashboardLoadingShellRequested = false;
+let dashboardLoadingShellDelayTimer = null;
+const DASHBOARD_LOADING_AFTER_SPLASH_DELAY_MS = 500;
 let appBackGuardInitialized = false;
 
 function hasAppBackGuardState() {
@@ -1851,9 +1856,11 @@ function hideSplash() {
     if (!splashRemoved) {
       splash.remove();
       splashRemoved = true;
+      splashRemovedAtMs = Date.now();
       document.body.classList.remove("splash-active");
       document.documentElement.classList.remove("splash-active");
       window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+      scheduleDashboardLoadingShellDisplay();
     }
   }, 1000);
 }
@@ -2471,7 +2478,7 @@ async function clearAllAccountData() {
       sections: [
         {
           label: "This action cannot be undone.",
-          text: "Review what will be removed before continuing."
+          text: "Review what will be removed before continuing. We recommend exporting a copy from Account → General first."
         },
         {
           label: "Will be deleted",
@@ -2879,6 +2886,7 @@ try {
       if (currentAuthSequence !== authStateChangeSequence) return;
       if (user) {
         if (signupFlowInProgress) {
+          hideDashboardLoadingShell();
           hideSplash();
           return;
         }
@@ -2886,6 +2894,7 @@ try {
           await user.reload().catch((err) => structuredLog('warn', 'auth.reload.1', err?.message || String(err)));
           const suppressUnverifiedPrompt = Date.now() < Number(suppressUnverifiedSigninPromptUntilMs || 0);
           if (suppressUnverifiedPrompt) {
+            hideDashboardLoadingShell();
             hideSplash();
             return;
           }
@@ -2896,10 +2905,12 @@ try {
             verificationError.innerText = "Please verify your email before signing in.";
           }
           await signOut(auth);
+          hideDashboardLoadingShell();
           hideSplash();
           return;
         }
 
+        showDashboardLoadingShell();
         if (user.emailVerified && !isGoogleProviderUser(user) && readPendingEmailSignup(user.email)) {
           try {
             await finalizePendingEmailSignupProfile(user);
@@ -2912,6 +2923,7 @@ try {
               profileError.innerText = err?.message || "Your verified profile could not be activated.";
             }
             await signOut(auth);
+            hideDashboardLoadingShell();
             hideSplash();
             return;
           }
@@ -2919,6 +2931,7 @@ try {
 
         const googleIdentityReady = await ensureGoogleIdentitySetupIfNeeded(user);
         if (!googleIdentityReady) {
+          hideDashboardLoadingShell();
           hideSplash();
           return;
         }
@@ -2932,6 +2945,7 @@ try {
         }
         hideSplash();
       } else {
+        hideDashboardLoadingShell();
         hideSplash();
         authenticatedSessionInitializationUserId = "";
         authenticatedSessionInitializationPromise = null;
@@ -3719,6 +3733,7 @@ function scheduleGoogleIdentityUsernameAvailabilityCheck() {
 function openGoogleIdentitySetupModal(user, defaults = {}) {
   const activeUserId = String(user?.uid || "").trim();
   if (!googleIdentityModal || !activeUserId) return;
+  hideDashboardLoadingShell();
   const forceFullSetup = GOOGLE_IDENTITY_STRICT_ENFORCED || !!defaults?.forceFullSetup;
   const passwordOnly = forceFullSetup ? false : !!defaults?.passwordOnly;
   googleIdentityPasswordOnlyMode = passwordOnly;
@@ -3843,14 +3858,62 @@ function showDashboardStillLoading(sessionUserId) {
   syncDashboardLoadingMessage();
 }
 
+function scheduleDashboardLoadingShellDisplay() {
+  if (
+    !dashboardLoadingShellRequested
+    || !dashboard
+    || !splashRemovedAtMs
+    || dashboardLoadingShellDelayTimer
+  ) return;
+  const delayMs = Math.max(
+    0,
+    splashRemovedAtMs + DASHBOARD_LOADING_AFTER_SPLASH_DELAY_MS - Date.now()
+  );
+  dashboardLoadingShellDelayTimer = setTimeout(() => {
+    dashboardLoadingShellDelayTimer = null;
+    if (!dashboardLoadingShellRequested || !dashboard.classList.contains("preload-shell")) return;
+    dashboard.style.display = "grid";
+    syncDashboardLoadingMessage();
+  }, delayMs);
+}
+
+function showDashboardLoadingShell() {
+  if (!dashboard) return;
+  dashboardLoadingShellRequested = true;
+  resetDashboardLoadingProgress();
+  dashboard.classList.add("preload-shell");
+  if (accountBtn) accountBtn.style.display = "none";
+  if (
+    !splashRemovedAtMs
+    || Date.now() < splashRemovedAtMs + DASHBOARD_LOADING_AFTER_SPLASH_DELAY_MS
+  ) {
+    dashboard.style.display = "none";
+    scheduleDashboardLoadingShellDisplay();
+    return;
+  }
+  if (dashboardLoadingShellDelayTimer) {
+    clearTimeout(dashboardLoadingShellDelayTimer);
+    dashboardLoadingShellDelayTimer = null;
+  }
+  dashboard.style.display = "grid";
+  syncDashboardLoadingMessage();
+}
+
+function hideDashboardLoadingShell() {
+  dashboardLoadingShellRequested = false;
+  if (dashboardLoadingShellDelayTimer) {
+    clearTimeout(dashboardLoadingShellDelayTimer);
+    dashboardLoadingShellDelayTimer = null;
+  }
+  if (dashboard) dashboard.style.display = "none";
+  if (accountBtn) accountBtn.style.display = "none";
+}
+
 function recoverAuthenticatedShell(user) {
   const activeUserId = String(user?.uid || '').trim();
   if (!activeUserId || auth.currentUser?.uid !== activeUserId) return;
   if (signInModal) signInModal.style.display = 'none';
-  if (dashboard) {
-    dashboard.classList.add('preload-shell');
-    dashboard.style.display = 'grid';
-  }
+  showDashboardLoadingShell();
   if (accountBtn) accountBtn.style.display = 'block';
   setPageTitle('dashboard');
   updateAccountPanel(user);
@@ -3927,8 +3990,7 @@ async function initializeAuthenticatedSessionCore(user) {
   burnoutRadarCalculatedDateKey = "";
   burnoutRadarWarningActive = false;
   updateBurnoutRadarUI();
-  dashboard.classList.add("preload-shell");
-  dashboard.style.display = "grid";
+  showDashboardLoadingShell();
   accountBtn.style.display = "none";
   setPageTitle("dashboard");
   accountBtn.style.display = "block";

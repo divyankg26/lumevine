@@ -481,8 +481,7 @@ function openTosModal(userId = "") {
   if (tosAgreeBtn) tosAgreeBtn.disabled = false;
   // Keep the terms gate separate from dashboard loading.
   if (signInModal) signInModal.style.display = "none";
-  if (dashboard) dashboard.style.display = "none";
-  if (accountBtn) accountBtn.style.display = "none";
+  hideDashboardLoadingShell();
   tosModal.style.display = "flex";
   ensureAppBackGuardState("tos-gate", true);
 }
