@@ -19749,8 +19749,6 @@ function getRelevantLocalAiConversation(input, memoryPairs) {
 function buildLocalAiMessages(input) {
   const snapshot = getWellnessSnapshot();
   const moodMeta = getMoodStateMeta(snapshot.moodToday);
-  const preferredNames = Array.isArray(aiUserProfile?.preferredNames) ? aiUserProfile.preferredNames : [];
-  const userName = cleanLocalAiContext(preferredNames[preferredNames.length - 1], 80) || "Not provided";
   const query = String(input || "");
   const asksForAllTrackerStatus = /\b(?:overall status|full snapshot|check.?in snapshot|daily summary|my tracker summary|all my logs|how are my trackers|how is my wellness|what (?:did|have) i log(?:ged)? today)\b/i.test(query)
     || (/^\s*(?:status|snapshot|summary|analysis|analy[sz]e)\s*[?.!]*\s*$/i.test(query));
@@ -19768,7 +19766,7 @@ function buildLocalAiMessages(input) {
   const scoreInstruction = snapshot.scoreReflected
     ? "Use the supplied wellness score only as today's current app estimate; do not infer or recalculate it."
     : "Today's wellness score is not yet reflected. This is authoritative: do not give any numeric wellness score, including numbers from earlier conversation. Say it is not yet reflected today.";
-  const contextLines = [`Name: ${userName}`];
+  const contextLines = [];
   if (asksAboutMood) {
     contextLines.push(`Today's mood log: ${moodMeta.logged ? moodMeta.label : "NOT LOGGED"}. An unlogged mood is unknown; never describe it as low, negative, or any other mood.`);
   }
@@ -19790,7 +19788,7 @@ function buildLocalAiMessages(input) {
   const context = contextLines.join("\n");
   const systemInstructions = [
       "You are Lumevine's on-device AI Companion. Answer the user's latest message naturally, directly, and helpfully.",
-      "The only saved AI memory supplied to you is the user's preferred name. Do not assume or invent other saved personal details.",
+      "You do not have access to saved AI Memory or the user's account/display name. Do not claim to know those details unless the user includes them in the current message or relevant recent conversation.",
       "Do not paraphrase or repeat the user's message as filler. Never use phrases such as 'In other words' or 'To say it a little differently'.",
       "Understand short follow-ups using recent conversation, including a selection like 'a random challenge', 'joke', or 'challenge'.",
       "Treat a self-contained question about a new subject independently. Use previous chat only when the latest message clearly continues or refers to that topic; never carry details from an unrelated subject into the answer.",
@@ -19822,7 +19820,7 @@ function buildLocalAiMessages(input) {
   return messages;
 }
 
-async function generateLocalAiResponse(input, user) {
+async function generateLocalAiResponse(input) {
   if (
     !localAiPipeline
     || localAiOfflineMode
@@ -22210,7 +22208,7 @@ async function buildSmartAiResponse(input, user) {
     };
   }
 
-  const localModelResponse = await generateLocalAiResponse(normalizedInput, user);
+  const localModelResponse = await generateLocalAiResponse(normalizedInput);
   if (localModelResponse) {
     aiSessionState.turnCount += 1;
     aiSessionState.lastUserMessage = normalizedInput;

@@ -1124,9 +1124,9 @@
             The commands <strong>“What do you know about me?”</strong>,
             <strong>“Call me Alex”</strong>, and <strong>“Remember:”</strong> are
             handled by that offline assistant, not by the ONNX model. The ONNX
-            model does not read or update the saved profile categories. From AI Memory,
-            it receives only your preferred name, if set. To review or edit memory,
-            open Account → Personalization → Edit AI Memory.
+            model does not receive or update saved AI Memory, including your
+            preferred name. To review or edit memory, open Account →
+            Personalization → Edit AI Memory.
           </p>
           <p>
             Clearing AI chats deletes conversation history and resets chat context,
@@ -1143,8 +1143,10 @@
             about me?” or “Remember:” as memory commands, and it cannot access or
             update your saved goals, preferences, interests, or other profile
             categories. Lumevine routes recognized memory commands to its built-in
-            offline, rule-based assistant instead. The ONNX model receives only your saved
-            preferred name, if you have one, to address you.
+            offline, rule-based assistant instead. The ONNX model is not given your
+            saved preferred name or account/display name. It receives your current
+            message and selected relevant recent chat context; names you type in
+            those messages may be part of that text.
           </p>
         </div>
       </details>
@@ -1263,7 +1265,7 @@
             Lumevine saves conversation history to your Firebase account. Relevant
             recent turns can provide context for follow-up replies. AI Memory is a
             separate profile used by the built-in offline, rule-based assistant; the ONNX
-            model receives only your saved preferred name from that profile.
+            model does not receive saved AI Memory or your account/profile name.
           </p>
           <p>
             Ask <strong>“What do you know about me?”</strong> to review AI Memory.
