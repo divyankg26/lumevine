@@ -1742,6 +1742,7 @@ let dashboardLoadingShellRequested = false;
 let dashboardLoadingShellDelayTimer = null;
 const DASHBOARD_LOADING_AFTER_SPLASH_DELAY_MS = 500;
 let appBackGuardInitialized = false;
+let welcomeBackThisSession = false;
 
 function hasAppBackGuardState() {
   return !!(history?.state && history.state.__novaBackGuard === true);
@@ -1762,6 +1763,12 @@ function ensureAppBackGuardState(reason = "guard", forcePush = false) {
 function closeTopLayerForSystemBack() {
   if (activeAppDialog) {
     closeAppDialog(false);
+    return true;
+  }
+
+  const weeklyHelpRecapModal = document.getElementById("weeklyHelpRecapModal");
+  if (weeklyHelpRecapModal && weeklyHelpRecapModal.style.display === "flex") {
+    closeWeeklyHelpRecapModal();
     return true;
   }
 
@@ -2691,6 +2698,8 @@ async function clearAllAccountData() {
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "habitQuest")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/habitQuest` }));
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "startupPack")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/startupPack` }));
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "dailyRoutine")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/dailyRoutine` }));
+    await fsDeleteDoc(doc(db, "users", user.uid, "settings", "minimumDayPlan")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/minimumDayPlan` }));
+    await fsDeleteDoc(doc(db, "users", user.uid, "settings", "reminderQuietHours")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/reminderQuietHours` }));
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "aiMemory")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/aiMemory` }));
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "spotifyPlaylist"));
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "startupUsage")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/startupUsage` }));
@@ -2844,7 +2853,8 @@ async function clearAllAccountData() {
       loadRescueEvents(user.uid),
       loadHabitQuest(user.uid),
       loadStartupUsageState(user.uid),
-      loadDailyRoutine(user.uid)
+      loadDailyRoutine(user.uid),
+      loadMinimumDayPlan(user.uid)
     ]);
 
     burnoutRadarDataReady = true;
@@ -2968,6 +2978,7 @@ try {
         clearDailyChallengeResetSchedule();
         clearDailyQuestResetSchedule();
         clearDailySystemResetSchedule();
+        clearMinimumDayPlanResetSchedule();
         clearWeeklyGraphResetSchedule();
         stopWeeklyGraphResetCountdown();
         stopStartupResetCountdown();
@@ -4003,8 +4014,20 @@ async function initializeAuthenticatedSessionCore(user) {
   updateClearDataButtonState();
   // Record last sign-in timestamp on the existing writable `timeSync` settings doc.
   (async function writeLastSignInSafe() {
+    welcomeBackThisSession = false;
     try {
       const timeSyncRef = doc(db, "users", user.uid, "settings", "timeSync");
+      try {
+        const previousSignIn = await fsGetDoc(timeSyncRef, "timeSync");
+        const previousSignInAtMs = Number(previousSignIn.data?.lastSignInAtMs) || 0;
+        const awayForMs = getServerNowDate().getTime() - previousSignInAtMs;
+        if (previousSignIn.exists && previousSignInAtMs > 0 && awayForMs >= 3 * 24 * 60 * 60 * 1000) {
+          welcomeBackThisSession = true;
+          updateDashboardFocus();
+        }
+      } catch (readErr) {
+        structuredLog('warn', 'auth.lastSignIn.read', readErr?.message || String(readErr));
+      }
       await fsSetDoc(timeSyncRef, {
         clientNow: Date.now(),
         serverNow: serverTimestamp(),
@@ -4077,6 +4100,7 @@ async function initializeAuthenticatedSessionCore(user) {
     loadHabitQuest(user.uid),
     loadStartupUsageState(user.uid),
     loadDailyRoutine(user.uid),
+    loadMinimumDayPlan(user.uid),
     loadMusicSessions(user.uid),
     loadSpotifyPlaylist(user.uid),
     loadBedtimeSettings(user.uid),
@@ -4398,7 +4422,7 @@ const CARD_SHORTCUTS = [
   { cardIndex: 17, keys: ["r", "o"], label: "Recovery Outlook" },
   { cardIndex: 18, keys: ["p", "a"], label: "Patterns & Progress" },
   { cardIndex: 19, keys: ["d", "r"], label: "Daily Routine" },
-  { cardIndex: 20, keys: ["w", "s"], label: "Weekly Snapshot" },
+  { cardIndex: 20, keys: ["v", "d"], label: "Minimum Viable Day" },
   { cardIndex: 21, keys: ["y", "p"], label: "Your Patterns" }
 ];
 let welcomeGuideStepIndex = 0;
@@ -4572,8 +4596,8 @@ const WELCOME_GUIDE_STEPS = [
   },
   {
     title: "Notice patterns over time",
-    text: "Patterns & Progress shows task, sleep, water, and mood trends alongside weekly reflections. Weekly Snapshot gives you another overview when you choose to generate it.",
-    tip: "Use Next to switch metrics. These are gentle observations from your logs, not grades or medical advice."
+    text: "Patterns & Progress shows task, sleep, water, and mood trends alongside weekly reflections. Minimum Viable Day can help you choose a small plan that fits your energy today.",
+    tip: "Use Next to switch metrics. Your plan and these observations are flexible guides, not grades or medical advice."
   },
   {
     title: "Connect with friends, if you like",

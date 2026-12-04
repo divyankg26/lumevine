@@ -1,14 +1,130 @@
+let reminderQuietHours = { enabled: false, startTime: "22:00", endTime: "08:00" };
+const reminderScheduleReconciliations = new Map();
+
 function clearReminderTimer(reminderId) {
   const timerId = reminderIntervals.get(reminderId);
   if (timerId) {
     clearInterval(timerId);
+    clearTimeout(timerId);
     reminderIntervals.delete(reminderId);
   }
 }
 
 function clearAllReminderTimers() {
   reminderIntervals.forEach((timerId) => clearInterval(timerId));
+  reminderIntervals.forEach((timerId) => clearTimeout(timerId));
   reminderIntervals.clear();
+  reminderScheduleReconciliations.clear();
+}
+
+function isValidReminderQuietTime(value) {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(value || ""));
+}
+
+function getReminderQuietTimeValue(period) {
+  return document.getElementById(`reminderQuietHours${period}Time`)?.value || "";
+}
+
+function setReminderQuietTimeValue(period, value) {
+  const timeInput = document.getElementById(`reminderQuietHours${period}Time`);
+  if (timeInput) timeInput.value = value || "00:00";
+}
+
+setReminderQuietTimeValue("Start", reminderQuietHours.startTime);
+setReminderQuietTimeValue("End", reminderQuietHours.endTime);
+
+function getReminderQuietHoursEndAt(now = new Date()) {
+  if (!reminderQuietHours.enabled) return null;
+  const { startTime, endTime } = reminderQuietHours;
+  if (!isValidReminderQuietTime(startTime) || !isValidReminderQuietTime(endTime) || startTime === endTime) return null;
+
+  const [startHour, startMinute] = startTime.split(":").map(Number);
+  const [endHour, endMinute] = endTime.split(":").map(Number);
+  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+  const startMinutes = startHour * 60 + startMinute;
+  const endMinutes = endHour * 60 + endMinute;
+  const crossesMidnight = startMinutes > endMinutes;
+  const isQuiet = crossesMidnight
+    ? currentMinutes >= startMinutes || currentMinutes < endMinutes
+    : currentMinutes >= startMinutes && currentMinutes < endMinutes;
+  if (!isQuiet) return null;
+
+  const endAt = new Date(now);
+  endAt.setHours(endHour, endMinute, 0, 0);
+  if ((crossesMidnight && currentMinutes >= startMinutes) || endAt.getTime() <= now.getTime()) {
+    endAt.setDate(endAt.getDate() + 1);
+  }
+  return endAt;
+}
+
+function formatReminderClock(date) {
+  return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function renderReminderQuietHoursStatus() {
+  const enabledInput = document.getElementById("reminderQuietHoursEnabled");
+  const status = document.getElementById("reminderQuietHoursStatus");
+  if (enabledInput) enabledInput.checked = reminderQuietHours.enabled;
+  setReminderQuietTimeValue("Start", reminderQuietHours.startTime);
+  setReminderQuietTimeValue("End", reminderQuietHours.endTime);
+  if (status) {
+    status.textContent = reminderQuietHours.enabled
+      ? `Quiet hours are on daily from ${reminderQuietHours.startTime} to ${reminderQuietHours.endTime}. Due reminders will wait until they end.`
+      : "Quiet hours are off. You can still snooze a reminder for 10 minutes.";
+  }
+}
+
+async function loadReminderQuietHours(userId) {
+  reminderQuietHours = { enabled: false, startTime: "22:00", endTime: "08:00" };
+  renderReminderQuietHoursStatus();
+  try {
+    const snapshot = await fsGetDoc(doc(db, "users", userId, "settings", "reminderQuietHours"), "reminderQuietHours");
+    if (!isActiveDataLoadUser(userId)) return;
+    const data = snapshot.exists ? snapshot.data || {} : {};
+    const startTime = isValidReminderQuietTime(data.startTime) ? data.startTime : "22:00";
+    const endTime = isValidReminderQuietTime(data.endTime) ? data.endTime : "08:00";
+    reminderQuietHours = {
+      enabled: data.enabled === true && startTime !== endTime,
+      startTime,
+      endTime
+    };
+    renderReminderQuietHoursStatus();
+  } catch (err) {
+    if (!isActiveDataLoadUser(userId)) return;
+    notifyFirestoreError(err);
+  }
+}
+
+async function saveReminderQuietHours() {
+  const user = auth.currentUser;
+  if (!user) {
+    showToast("Please sign in first.");
+    return;
+  }
+  const enabled = document.getElementById("reminderQuietHoursEnabled")?.checked === true;
+  const startTime = getReminderQuietTimeValue("Start");
+  const endTime = getReminderQuietTimeValue("End");
+  const status = document.getElementById("reminderQuietHoursStatus");
+  if (!isValidReminderQuietTime(startTime) || !isValidReminderQuietTime(endTime) || startTime === endTime) {
+    if (status) status.textContent = "Choose two different times in 24-hour HH:MM format.";
+    return;
+  }
+
+  const nextSettings = { enabled, startTime, endTime };
+  try {
+    await fsSetDoc(
+      doc(db, "users", user.uid, "settings", "reminderQuietHours"),
+      { ...nextSettings, updatedAt: serverTimestamp() },
+      "reminderQuietHours",
+      { merge: true }
+    );
+    if (auth.currentUser?.uid !== user.uid) return;
+    reminderQuietHours = nextSettings;
+    renderReminderQuietHoursStatus();
+    reminderScheduleReconciliations.forEach((reconcile) => reconcile());
+  } catch (err) {
+    notifyFirestoreError(err);
+  }
 }
 
 function getReminderSortMs(entry) {
@@ -104,7 +220,10 @@ function renderReminder(entry, options = {}) {
   label.className = "item-text";
   let reminderTextValue = entry.text || "Reminder";
   const reminderMinutes = Number(entry.minutes) || 0;
-  const targetAtMs = Number(entry.targetAtMs) || (getServerNowDate().getTime() + reminderMinutes * 60000);
+  let targetAtMs = Number(entry.targetAtMs) || (getServerNowDate().getTime() + reminderMinutes * 60000);
+  let secondsRemaining = 0;
+  let quietHoursDeferred = entry.quietHoursDeferred === true;
+  let shouldPlayOnDue = targetAtMs > getServerNowDate().getTime() || quietHoursDeferred;
 
   const actions = document.createElement("div");
   actions.className = "item-actions";
@@ -131,7 +250,8 @@ function renderReminder(entry, options = {}) {
 
     reminderTextValue = trimmedText;
     entry.text = trimmedText;
-    setLabelText(secondsRemaining);
+    snoozeBtn.setAttribute("aria-label", `Snooze ${reminderTextValue} for 10 minutes`);
+    renderReminderLabel();
   };
 
   const deleteBtn = document.createElement("button");
@@ -141,6 +261,7 @@ function renderReminder(entry, options = {}) {
     if (!await appConfirm(`Delete reminder "${reminderTextValue}"?`, { title: "Delete reminder", confirmText: "Delete" })) return;
     const user = auth.currentUser;
     clearReminderTimer(entry.id);
+    reminderScheduleReconciliations.delete(entry.id);
 
     if (user && entry.id) {
       try {
@@ -167,24 +288,120 @@ function renderReminder(entry, options = {}) {
     label.textContent = `• ${reminderTextValue} – ${formatReminderDurationFromSeconds(secondsLeft)} left`;
   };
 
-  let secondsRemaining = Math.max(0, Math.ceil((targetAtMs - getServerNowDate().getTime()) / 1000));
-  setLabelText(secondsRemaining);
-
-  if (secondsRemaining > 0) {
-    const timer = setInterval(() => {
-      secondsRemaining -= 1;
-      if (secondsRemaining <= 0) {
-        clearReminderTimer(entry.id);
-        setLabelText(0);
-        void playReminderChimeWithAudioDucking(reminderTextValue);
-        return;
-      }
-      setLabelText(secondsRemaining);
-    }, 1000);
-    if (entry.id) reminderIntervals.set(entry.id, timer);
+  function renderReminderLabel() {
+    const quietEnd = quietHoursDeferred ? getReminderQuietHoursEndAt() : null;
+    if (quietEnd) {
+      label.textContent = `• ${reminderTextValue} – Snoozed until ${formatReminderClock(quietEnd)} (quiet hours)`;
+      return;
+    }
+    setLabelText(secondsRemaining);
   }
 
-  actions.append(editBtn, deleteBtn);
+  function updateQuietDeferralState(nextTargetAtMs, isDeferred) {
+    const nowMs = getServerNowDate().getTime();
+    const nextMinutes = Math.max(0, Math.ceil((nextTargetAtMs - nowMs) / 60000));
+    const targetChanged = Math.abs(targetAtMs - nextTargetAtMs) >= 1000;
+    const deferralChanged = entry.quietHoursDeferred !== isDeferred;
+    targetAtMs = nextTargetAtMs;
+    entry.targetAtMs = nextTargetAtMs;
+    entry.minutes = nextMinutes;
+    entry.quietHoursDeferred = isDeferred;
+    quietHoursDeferred = isDeferred;
+    if (!entry.id || (!targetChanged && !deferralChanged)) return;
+    const user = auth.currentUser;
+    if (!user) return;
+    void fsUpdateDoc(doc(db, "users", user.uid, "reminders", entry.id), {
+      targetAtMs: nextTargetAtMs,
+      minutes: nextMinutes,
+      quietHoursDeferred: isDeferred
+    }, "reminders").catch((err) => notifyFirestoreError(err));
+  }
+
+  function reconcileReminderSchedule() {
+    if (entry.id) clearReminderTimer(entry.id);
+    if (quietHoursDeferred) {
+      const quietEnd = getReminderQuietHoursEndAt();
+      if (quietEnd) {
+        updateQuietDeferralState(quietEnd.getTime(), true);
+      } else {
+        shouldPlayOnDue = true;
+        updateQuietDeferralState(getServerNowDate().getTime(), false);
+      }
+    }
+    secondsRemaining = Math.max(0, Math.ceil((targetAtMs - getServerNowDate().getTime()) / 1000));
+    if (secondsRemaining > 0) {
+      renderReminderLabel();
+      const timer = setInterval(() => {
+        secondsRemaining = Math.max(0, Math.ceil((targetAtMs - getServerNowDate().getTime()) / 1000));
+        if (secondsRemaining <= 0) {
+          reconcileReminderSchedule();
+          return;
+        }
+        renderReminderLabel();
+      }, 1000);
+      if (entry.id) reminderIntervals.set(entry.id, timer);
+      return;
+    }
+
+    const quietEnd = getReminderQuietHoursEndAt();
+    if (quietEnd && shouldPlayOnDue) {
+      updateQuietDeferralState(quietEnd.getTime(), true);
+      renderReminderLabel();
+      const timer = setTimeout(() => {
+        if (entry.id) reminderIntervals.delete(entry.id);
+        reconcileReminderSchedule();
+      }, Math.max(1000, quietEnd.getTime() - Date.now() + 150));
+      if (entry.id) reminderIntervals.set(entry.id, timer);
+      return;
+    }
+
+    const shouldPlayDeferredReminder = quietHoursDeferred || shouldPlayOnDue;
+    quietHoursDeferred = false;
+    shouldPlayOnDue = false;
+    secondsRemaining = 0;
+    renderReminderLabel();
+    if (shouldPlayDeferredReminder) {
+      if (entry.quietHoursDeferred === true) updateQuietDeferralState(targetAtMs, false);
+      void playReminderChimeWithAudioDucking(reminderTextValue);
+    }
+  }
+
+  const snoozeBtn = document.createElement("button");
+  snoozeBtn.type = "button";
+  snoozeBtn.className = "reminder-snooze-btn";
+  snoozeBtn.textContent = "Snooze 10 min";
+  snoozeBtn.setAttribute("aria-label", `Snooze ${reminderTextValue} for 10 minutes`);
+  snoozeBtn.onclick = async () => {
+    const user = auth.currentUser;
+    if (!user || !entry.id) return;
+    const nowMs = getServerNowDate().getTime();
+    let nextTargetAtMs = nowMs + 10 * 60 * 1000;
+    const quietEnd = getReminderQuietHoursEndAt();
+    if (quietEnd) nextTargetAtMs = Math.max(nextTargetAtMs, quietEnd.getTime());
+    const nextMinutes = Math.max(1, Math.ceil((nextTargetAtMs - nowMs) / 60000));
+    try {
+      await fsUpdateDoc(doc(db, "users", user.uid, "reminders", entry.id), {
+        targetAtMs: nextTargetAtMs,
+        minutes: nextMinutes,
+        quietHoursDeferred: false
+      }, "reminders");
+      if (auth.currentUser?.uid !== user.uid) return;
+      targetAtMs = nextTargetAtMs;
+      entry.targetAtMs = nextTargetAtMs;
+      entry.minutes = nextMinutes;
+      entry.quietHoursDeferred = false;
+      quietHoursDeferred = false;
+      shouldPlayOnDue = true;
+      reconcileReminderSchedule();
+    } catch (err) {
+      notifyFirestoreError(err);
+    }
+  };
+
+  if (entry.id) reminderScheduleReconciliations.set(entry.id, reconcileReminderSchedule);
+  reconcileReminderSchedule();
+
+  actions.append(editBtn, deleteBtn, snoozeBtn);
   li.append(label, actions);
   if (insertAtTop && reminders.firstChild) {
     reminders.insertBefore(li, reminders.firstChild);
@@ -196,6 +413,7 @@ function renderReminder(entry, options = {}) {
 async function loadReminders(userId) {
   reminders.innerHTML = "";
   clearAllReminderTimers();
+  await loadReminderQuietHours(userId);
 
   try {
     const snapshot = await getDocs(collection(db, "users", userId, "reminders"));
@@ -3251,6 +3469,8 @@ async function buildExportPayloadForUser(userId, userMeta = {}, dbInstance = db)
   const waterSettingsSnap = await fsGetDoc(doc(dbInstance, "users", userId, "settings", "water"), 'water');
   const sleepSettingsSnap = await fsGetDoc(doc(dbInstance, "users", userId, "settings", "sleep"), 'sleep');
   const dailyRoutineSnap = await fsGetDoc(doc(dbInstance, "users", userId, "settings", "dailyRoutine"), 'dailyRoutine');
+  const minimumDayPlanSnap = await fsGetDoc(doc(dbInstance, "users", userId, "settings", "minimumDayPlan"), 'minimumDayPlan');
+  const reminderQuietHoursSnap = await fsGetDoc(doc(dbInstance, "users", userId, "settings", "reminderQuietHours"), 'reminderQuietHours');
   const dailyChallengeSnap = await fsGetDoc(doc(dbInstance, "users", userId, "settings", "dailyChallenge"), 'dailyChallenge');
   const weeklyTargetsSnap = await fsGetDoc(doc(dbInstance, "users", userId, "settings", "weeklyTargets"), 'weeklyTargets');
   const habitQuestSnap = await fsGetDoc(doc(dbInstance, "users", userId, "settings", "habitQuest"), 'habitQuest');
@@ -3293,6 +3513,8 @@ async function buildExportPayloadForUser(userId, userMeta = {}, dbInstance = db)
     waterSettings: waterSettingsSnap.exists ? waterSettingsSnap.data : null,
     sleepSettings: sleepSettingsSnap.exists ? sleepSettingsSnap.data : null,
     dailyRoutine: dailyRoutineSnap.exists ? dailyRoutineSnap.data : null,
+    minimumDayPlan: minimumDayPlanSnap.exists ? minimumDayPlanSnap.data : null,
+    reminderQuietHours: reminderQuietHoursSnap.exists ? reminderQuietHoursSnap.data : null,
     dailyChallengeSettings: dailyChallengeSnap.exists ? dailyChallengeSnap.data : null,
     weeklyTargets: weeklyTargetsSnap.exists ? weeklyTargetsSnap.data : null,
     habitQuest: habitQuestSnap.exists ? habitQuestSnap.data : null,
@@ -3643,6 +3865,8 @@ async function applyImportPayloadToCurrentUser(user, payload) {
   await deleteDoc(doc(db, "users", user.uid, "settings", "weeklyTargets")).catch((err) => structuredLog('warn', 'import.delete.weekly', err?.message || String(err)));
   await deleteDoc(doc(db, "users", user.uid, "settings", "habitQuest")).catch((err) => structuredLog('warn', 'import.delete.quest', err?.message || String(err)));
   await deleteDoc(doc(db, "users", user.uid, "settings", "dailyRoutine")).catch((err) => structuredLog('warn', 'import.delete.routine', err?.message || String(err)));
+  await deleteDoc(doc(db, "users", user.uid, "settings", "minimumDayPlan")).catch((err) => structuredLog('warn', 'import.delete.minimumDay', err?.message || String(err)));
+  await deleteDoc(doc(db, "users", user.uid, "settings", "reminderQuietHours")).catch((err) => structuredLog('warn', 'import.delete.reminderQuietHours', err?.message || String(err)));
   await deleteDoc(doc(db, "users", user.uid, "insights", "current")).catch((err) => structuredLog('warn', 'import.delete.current', err?.message || String(err)));
   await deleteDoc(doc(db, "users", user.uid, "insights", "barGraphs")).catch((err) => structuredLog('warn', 'import.delete.graphs', err?.message || String(err)));
   persistedBarGraphs = null;
@@ -3749,7 +3973,8 @@ async function applyImportPayloadToCurrentUser(user, payload) {
       targetAtMs,
       createdAt: normalizeExportTime(entry.createdAt || entry.time),
       completed: !!entry.completed,
-      completedAt: entry.completedAt ? normalizeExportTime(entry.completedAt) : null
+      completedAt: entry.completedAt ? normalizeExportTime(entry.completedAt) : null,
+      quietHoursDeferred: entry.quietHoursDeferred === true
     });
   }));
 
@@ -3764,6 +3989,35 @@ async function applyImportPayloadToCurrentUser(user, payload) {
       bedtimeEnabled: !!payload.sleepSettings.bedtimeEnabled,
       bedtimeTime: String(payload.sleepSettings.bedtimeTime || ""),
       bedtimeMeridiem: ""
+    }, { merge: true });
+  }
+
+  if (payload.minimumDayPlan && typeof payload.minimumDayPlan === "object") {
+    const dateKey = String(payload.minimumDayPlan.dateKey || "");
+    const energy = String(payload.minimumDayPlan.energy || "");
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateKey) && MINIMUM_DAY_ENERGY_LEVELS.has(energy)) {
+      const template = getMinimumDayPlanTemplate(user.uid, dateKey, energy, payload.minimumDayPlan.templateId);
+      await setDoc(doc(db, "users", user.uid, "settings", "minimumDayPlan"), {
+        dateKey,
+        energy,
+        templateId: template?.id || "",
+        updatedAt: normalizeExportTime(payload.minimumDayPlan.updatedAt)
+      }, { merge: true });
+    }
+  }
+
+  if (payload.reminderQuietHours && typeof payload.reminderQuietHours === "object") {
+    const startTime = isValidReminderQuietTime(payload.reminderQuietHours.startTime)
+      ? payload.reminderQuietHours.startTime
+      : "22:00";
+    const endTime = isValidReminderQuietTime(payload.reminderQuietHours.endTime)
+      ? payload.reminderQuietHours.endTime
+      : "08:00";
+    await setDoc(doc(db, "users", user.uid, "settings", "reminderQuietHours"), {
+      enabled: payload.reminderQuietHours.enabled === true && startTime !== endTime,
+      startTime,
+      endTime,
+      updatedAt: normalizeExportTime(payload.reminderQuietHours.updatedAt)
     }, { merge: true });
   }
 
@@ -3824,6 +4078,7 @@ async function applyImportPayloadToCurrentUser(user, payload) {
     loadRescueEvents(user.uid),
     loadHabitQuest(user.uid),
     loadDailyRoutine(user.uid),
+    loadMinimumDayPlan(user.uid),
     loadWaterData(user.uid),
     loadSleepData(user.uid),
     loadMusicSessions(user.uid),
@@ -4174,12 +4429,17 @@ Object.assign(window, {
   closeWellnessScoreInfoModal,
   focusDashboardCard,
   setNextWeekTargets,
+  openWeeklyHelpRecapModal,
+  closeWeeklyHelpRecapModal,
+  selectMinimumDayEnergy,
+  cycleMinimumDayPlan,
   applyRecoverySchedule,
   nextInsightMetric,
   signOutUser,
   aiChat,
   clearAiChats,
   addReminder,
+  saveReminderQuietHours,
   addTask,
   calculateFinance,
   saveMood,

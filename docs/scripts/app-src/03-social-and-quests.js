@@ -2745,6 +2745,63 @@ function updateWeeklyReview() {
   renderWeeklyTargets();
 }
 
+function getWeeklyRecapItems(list, filter = () => true) {
+  if (!list) return [];
+  return Array.from(list.querySelectorAll("li"))
+    .map((item) => item.textContent.trim())
+    .filter((text) => text && filter(text));
+}
+
+function renderWeeklyRecapList(list, items, fallback) {
+  if (!list) return;
+  list.replaceChildren();
+  const content = items.length ? items : [fallback];
+  content.forEach((text) => {
+    const item = document.createElement("li");
+    item.textContent = text;
+    list.appendChild(item);
+  });
+}
+
+function openWeeklyHelpRecapModal() {
+  const modal = document.getElementById("weeklyHelpRecapModal");
+  if (!modal) return;
+
+  const supportive = [
+    ...getWeeklyRecapItems(weeklyImproved, (text) => !text.startsWith("Your week is still taking shape")),
+    ...getWeeklyRecapItems(progressMilestones, (text) => text.startsWith("✅"))
+  ];
+  const patterns = getWeeklyRecapItems(weeklyPatternInsights, (text) => (
+    !/^(A few more|These are gentle patterns|Mood patterns will appear)/i.test(text)
+  ));
+
+  const range = document.getElementById("weeklyHelpRecapRange");
+  if (range) {
+    range.textContent = weeklyRange?.textContent?.trim() || "A gentle look at your recent check-ins.";
+  }
+  renderWeeklyRecapList(
+    document.getElementById("weeklyHelpRecapSupportive"),
+    supportive,
+    "No single change stood out this week. You can still notice what felt supportive to you."
+  );
+  renderWeeklyRecapList(
+    document.getElementById("weeklyHelpRecapPatterns"),
+    patterns,
+    "Your notes are still taking shape. Keep only the check-ins that feel useful to you."
+  );
+  modal.style.display = "flex";
+  modal.setAttribute("aria-hidden", "false");
+  modal.querySelector("button[aria-label='Close weekly recap']")?.focus();
+}
+
+function closeWeeklyHelpRecapModal(event) {
+  const modal = document.getElementById("weeklyHelpRecapModal");
+  if (!modal || (event && event.target !== modal)) return;
+  modal.style.display = "none";
+  modal.setAttribute("aria-hidden", "true");
+  document.querySelector(".weekly-recap-open-btn")?.focus();
+}
+
 async function loadWeeklyTargets(userId) {
   weeklyTargets = { waterGoal: 0, sleepTarget: 8, taskTarget: 5 };
   try {

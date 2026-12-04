@@ -29,7 +29,7 @@
 
 <link rel="stylesheet" href="../styles/base.css?v=20261204-1">
 <link rel="stylesheet" href="../styles/layout.css?v=20261204-2">
-<link rel="stylesheet" href="../styles/components.css?v=20261202-1">
+<link rel="stylesheet" href="../styles/components.css?v=20261204-9">
 <link rel="stylesheet" href="../styles/responsive.css?v=20261202-1">
 </head>
 <body>
@@ -252,6 +252,29 @@
       <div id="accountThemeOptions" class="theme-choice-grid theme-choice-grid-account"></div>
     </div>
     <div class="account-transfer-box">
+      <h4 style="margin:0 0 8px;font-size:15px;color:#fff;">🌙 Quiet Hours</h4>
+      <p class="export-note" style="margin-top:0;text-align:left;">Set a daily window when reminders should wait. Choose local times in 24-hour HH:MM format.</p>
+      <div class="reminder-quiet-controls">
+        <label class="reminder-quiet-toggle">
+          <input id="reminderQuietHoursEnabled" type="checkbox">
+          <span class="reminder-quiet-toggle-copy">
+            <strong>Enable quiet hours</strong>
+            <small>Reminders due during this window wait until it ends.</small>
+          </span>
+        </label>
+        <div class="reminder-quiet-time-fields">
+          <label>From
+              <input id="reminderQuietHoursStartTime" class="reminder-quiet-time-input" type="time" step="60" lang="en-GB" value="22:00" aria-label="Quiet hours start time">
+          </label>
+          <label>Until
+              <input id="reminderQuietHoursEndTime" class="reminder-quiet-time-input" type="time" step="60" lang="en-GB" value="08:00" aria-label="Quiet hours end time">
+          </label>
+        </div>
+      </div>
+      <button type="button" class="reminder-quiet-save" onclick="saveReminderQuietHours()">Save quiet hours</button>
+      <p id="reminderQuietHoursStatus" class="reset-hint reminder-quiet-status" role="status" aria-live="polite"></p>
+    </div>
+    <div class="account-transfer-box">
       <h4 style="margin:0 0 8px;font-size:15px;color:#fff;">AI Memory</h4>
       <p class="export-note" style="margin-top:0;text-align:left;">Review saved details used by Lumevine’s built-in rule-based (offline) assistant—not the on-device ONNX model. Memory is saved to your account and shared across your devices.</p>
       <button id="editAiMemoryBtn" type="button">Edit AI Memory</button>
@@ -380,6 +403,24 @@
     <div class="import-transfer-actions">
       <button id="appDialogCancelBtn" type="button" class="import-transfer-cancel">Cancel</button>
       <button id="appDialogConfirmBtn" type="button">OK</button>
+    </div>
+  </div>
+</div>
+
+<div id="weeklyHelpRecapModal" class="app-dialog-modal weekly-help-recap-modal" aria-hidden="true" onclick="closeWeeklyHelpRecapModal(event)">
+  <div class="import-transfer-card app-dialog-card weekly-help-recap-card" role="dialog" aria-modal="true" aria-labelledby="weeklyHelpRecapTitle" onclick="event.stopPropagation()">
+    <div class="ai-header-row weekly-help-recap-header">
+      <h3 id="weeklyHelpRecapTitle">What helped this week?</h3>
+      <button type="button" class="ai-clear-btn" aria-label="Close weekly recap" onclick="closeWeeklyHelpRecapModal()">×</button>
+    </div>
+    <p id="weeklyHelpRecapRange" class="import-transfer-note"></p>
+    <p class="weekly-recap-section-title">Things that seemed supportive</p>
+    <ul id="weeklyHelpRecapSupportive" class="weekly-recap-list"></ul>
+    <p class="weekly-recap-section-title">Patterns you might notice</p>
+    <ul id="weeklyHelpRecapPatterns" class="weekly-recap-list"></ul>
+    <p class="weekly-recap-disclaimer">These are gentle observations from your check-ins, not proof that one thing caused another.</p>
+    <div class="import-transfer-actions">
+      <button type="button" onclick="closeWeeklyHelpRecapModal()">Done</button>
     </div>
   </div>
 </div>
@@ -617,6 +658,7 @@
 <div class="card scroll-card">
 <h2>⏰ Gentle Reminders</h2>
 <p class="micro-tip">Set a kind, specific reminder for something you would like to remember.</p>
+<p class="micro-tip">Manage quiet hours in Account → Personalization.</p>
 <div class="input-group">
 <input id="reminderText" placeholder="A gentle reminder">
 <input type="number" id="reminderMinutes" placeholder="In how long?" min="1" step="1">
@@ -820,8 +862,9 @@
 <div class="card-scroll-body weekly-scroll-body">
 <p id="weeklyRange" class="weekly-range">A gentle look at the past 7 days</p>
 
-<p class="weekly-section-title">✅ What Went Well</p>
-<ul id="weeklyImproved" class="weekly-list"></ul>
+<p class="weekly-section-title">✅ What Helped</p>
+<button type="button" class="weekly-recap-open-btn" onclick="openWeeklyHelpRecapModal()">See what helped this week</button>
+<ul id="weeklyImproved" class="weekly-list" hidden></ul>
 
 <p class="weekly-section-title">🌱 What Felt Different</p>
 <ul id="weeklyDropped" class="weekly-list"></ul>
@@ -932,19 +975,27 @@
 <p id="dailyRoutineMeta" class="startup-mini">Your routine is saved to your account and will be here when you return.</p>
 </div>
 
-<!-- Weekly Startup Report -->
-<div class="card startup-scroll-card">
-<div class="ai-header-row">
-<h2>🧾 Weekly Snapshot</h2>
-<button id="startupClearReportBtn" class="ai-clear-btn" onclick="clearStartupWeeklyReport()" disabled>Clear</button>
+<!-- Minimum Viable Day -->
+<div class="card startup-scroll-card minimum-day-card">
+<h2>🧭 Minimum Viable Day</h2>
+<p class="micro-tip">Choose your energy to get a practical, time-boxed plan built around your tasks. Change your energy or try another plan whenever you like.</p>
+<div class="minimum-day-energy" role="radiogroup" aria-label="Choose today's energy level">
+  <label class="minimum-day-energy-option" data-energy-option="low">
+    <input type="radio" name="minimumDayEnergy" value="low" onchange="selectMinimumDayEnergy(this.value)">
+    <span>Low</span>
+  </label>
+  <label class="minimum-day-energy-option" data-energy-option="some">
+    <input type="radio" name="minimumDayEnergy" value="some" onchange="selectMinimumDayEnergy(this.value)">
+    <span>Some</span>
+  </label>
+  <label class="minimum-day-energy-option" data-energy-option="more">
+    <input type="radio" name="minimumDayEnergy" value="more" onchange="selectMinimumDayEnergy(this.value)">
+    <span>More</span>
+  </label>
 </div>
-<p class="micro-tip">A simple overview of recent patterns and possibilities, ready to share if you choose.</p>
-<div class="input-group startup-actions-two">
-  <button id="startupGenerateReportBtn" onclick="generateStartupWeeklyReport()">Generate Report</button>
-  <button onclick="copyStartupWeeklyReport()">Copy Report</button>
-</div>
-<ul id="startupWeeklyReportText" class="startup-list compact"><li>Your weekly snapshot will be here whenever you are ready to create one.</li></ul>
-<small id="startupReportResetCountdown" class="insight-reset-note"></small>
+<p id="minimumDayPlanSummary" class="minimum-day-summary" role="status" aria-live="polite">Pick the energy level that fits today to see a short, flexible plan.</p>
+<ol id="minimumDayPlanActions" class="startup-list minimum-day-actions"></ol>
+<button id="minimumDayTryAnotherBtn" type="button" class="minimum-day-try-another" onclick="cycleMinimumDayPlan()" hidden>Show another plan</button>
 </div>
 
 <!-- Behavior Memory Graph -->
@@ -961,6 +1012,6 @@
     if (terms && legalTerms) legalTerms.innerHTML = terms.innerHTML;
   })();
 </script>
-<script src="../scripts/app.js?v=20261204-19"></script>
+<script src="../scripts/app.js?v=20261204-30"></script>
 </body>
 </html>

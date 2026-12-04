@@ -1742,6 +1742,7 @@ let dashboardLoadingShellRequested = false;
 let dashboardLoadingShellDelayTimer = null;
 const DASHBOARD_LOADING_AFTER_SPLASH_DELAY_MS = 500;
 let appBackGuardInitialized = false;
+let welcomeBackThisSession = false;
 
 function hasAppBackGuardState() {
   return !!(history?.state && history.state.__novaBackGuard === true);
@@ -1762,6 +1763,12 @@ function ensureAppBackGuardState(reason = "guard", forcePush = false) {
 function closeTopLayerForSystemBack() {
   if (activeAppDialog) {
     closeAppDialog(false);
+    return true;
+  }
+
+  const weeklyHelpRecapModal = document.getElementById("weeklyHelpRecapModal");
+  if (weeklyHelpRecapModal && weeklyHelpRecapModal.style.display === "flex") {
+    closeWeeklyHelpRecapModal();
     return true;
   }
 
@@ -2691,6 +2698,8 @@ async function clearAllAccountData() {
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "habitQuest")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/habitQuest` }));
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "startupPack")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/startupPack` }));
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "dailyRoutine")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/dailyRoutine` }));
+    await fsDeleteDoc(doc(db, "users", user.uid, "settings", "minimumDayPlan")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/minimumDayPlan` }));
+    await fsDeleteDoc(doc(db, "users", user.uid, "settings", "reminderQuietHours")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/reminderQuietHours` }));
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "aiMemory")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/aiMemory` }));
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "spotifyPlaylist"));
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "startupUsage")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/startupUsage` }));
@@ -2844,7 +2853,8 @@ async function clearAllAccountData() {
       loadRescueEvents(user.uid),
       loadHabitQuest(user.uid),
       loadStartupUsageState(user.uid),
-      loadDailyRoutine(user.uid)
+      loadDailyRoutine(user.uid),
+      loadMinimumDayPlan(user.uid)
     ]);
 
     burnoutRadarDataReady = true;
@@ -2968,6 +2978,7 @@ try {
         clearDailyChallengeResetSchedule();
         clearDailyQuestResetSchedule();
         clearDailySystemResetSchedule();
+        clearMinimumDayPlanResetSchedule();
         clearWeeklyGraphResetSchedule();
         stopWeeklyGraphResetCountdown();
         stopStartupResetCountdown();
@@ -4003,8 +4014,20 @@ async function initializeAuthenticatedSessionCore(user) {
   updateClearDataButtonState();
   // Record last sign-in timestamp on the existing writable `timeSync` settings doc.
   (async function writeLastSignInSafe() {
+    welcomeBackThisSession = false;
     try {
       const timeSyncRef = doc(db, "users", user.uid, "settings", "timeSync");
+      try {
+        const previousSignIn = await fsGetDoc(timeSyncRef, "timeSync");
+        const previousSignInAtMs = Number(previousSignIn.data?.lastSignInAtMs) || 0;
+        const awayForMs = getServerNowDate().getTime() - previousSignInAtMs;
+        if (previousSignIn.exists && previousSignInAtMs > 0 && awayForMs >= 3 * 24 * 60 * 60 * 1000) {
+          welcomeBackThisSession = true;
+          updateDashboardFocus();
+        }
+      } catch (readErr) {
+        structuredLog('warn', 'auth.lastSignIn.read', readErr?.message || String(readErr));
+      }
       await fsSetDoc(timeSyncRef, {
         clientNow: Date.now(),
         serverNow: serverTimestamp(),
@@ -4077,6 +4100,7 @@ async function initializeAuthenticatedSessionCore(user) {
     loadHabitQuest(user.uid),
     loadStartupUsageState(user.uid),
     loadDailyRoutine(user.uid),
+    loadMinimumDayPlan(user.uid),
     loadMusicSessions(user.uid),
     loadSpotifyPlaylist(user.uid),
     loadBedtimeSettings(user.uid),
@@ -4398,7 +4422,7 @@ const CARD_SHORTCUTS = [
   { cardIndex: 17, keys: ["r", "o"], label: "Recovery Outlook" },
   { cardIndex: 18, keys: ["p", "a"], label: "Patterns & Progress" },
   { cardIndex: 19, keys: ["d", "r"], label: "Daily Routine" },
-  { cardIndex: 20, keys: ["w", "s"], label: "Weekly Snapshot" },
+  { cardIndex: 20, keys: ["v", "d"], label: "Minimum Viable Day" },
   { cardIndex: 21, keys: ["y", "p"], label: "Your Patterns" }
 ];
 let welcomeGuideStepIndex = 0;
@@ -4572,8 +4596,8 @@ const WELCOME_GUIDE_STEPS = [
   },
   {
     title: "Notice patterns over time",
-    text: "Patterns & Progress shows task, sleep, water, and mood trends alongside weekly reflections. Weekly Snapshot gives you another overview when you choose to generate it.",
-    tip: "Use Next to switch metrics. These are gentle observations from your logs, not grades or medical advice."
+    text: "Patterns & Progress shows task, sleep, water, and mood trends alongside weekly reflections. Minimum Viable Day can help you choose a small plan that fits your energy today.",
+    tip: "Use Next to switch metrics. Your plan and these observations are flexible guides, not grades or medical advice."
   },
   {
     title: "Connect with friends, if you like",
@@ -12290,6 +12314,63 @@ function updateWeeklyReview() {
   renderWeeklyTargets();
 }
 
+function getWeeklyRecapItems(list, filter = () => true) {
+  if (!list) return [];
+  return Array.from(list.querySelectorAll("li"))
+    .map((item) => item.textContent.trim())
+    .filter((text) => text && filter(text));
+}
+
+function renderWeeklyRecapList(list, items, fallback) {
+  if (!list) return;
+  list.replaceChildren();
+  const content = items.length ? items : [fallback];
+  content.forEach((text) => {
+    const item = document.createElement("li");
+    item.textContent = text;
+    list.appendChild(item);
+  });
+}
+
+function openWeeklyHelpRecapModal() {
+  const modal = document.getElementById("weeklyHelpRecapModal");
+  if (!modal) return;
+
+  const supportive = [
+    ...getWeeklyRecapItems(weeklyImproved, (text) => !text.startsWith("Your week is still taking shape")),
+    ...getWeeklyRecapItems(progressMilestones, (text) => text.startsWith("✅"))
+  ];
+  const patterns = getWeeklyRecapItems(weeklyPatternInsights, (text) => (
+    !/^(A few more|These are gentle patterns|Mood patterns will appear)/i.test(text)
+  ));
+
+  const range = document.getElementById("weeklyHelpRecapRange");
+  if (range) {
+    range.textContent = weeklyRange?.textContent?.trim() || "A gentle look at your recent check-ins.";
+  }
+  renderWeeklyRecapList(
+    document.getElementById("weeklyHelpRecapSupportive"),
+    supportive,
+    "No single change stood out this week. You can still notice what felt supportive to you."
+  );
+  renderWeeklyRecapList(
+    document.getElementById("weeklyHelpRecapPatterns"),
+    patterns,
+    "Your notes are still taking shape. Keep only the check-ins that feel useful to you."
+  );
+  modal.style.display = "flex";
+  modal.setAttribute("aria-hidden", "false");
+  modal.querySelector("button[aria-label='Close weekly recap']")?.focus();
+}
+
+function closeWeeklyHelpRecapModal(event) {
+  const modal = document.getElementById("weeklyHelpRecapModal");
+  if (!modal || (event && event.target !== modal)) return;
+  modal.style.display = "none";
+  modal.setAttribute("aria-hidden", "true");
+  document.querySelector(".weekly-recap-open-btn")?.focus();
+}
+
 async function loadWeeklyTargets(userId) {
   weeklyTargets = { waterGoal: 0, sleepTarget: 8, taskTarget: 5 };
   try {
@@ -14286,6 +14367,7 @@ async function scheduleDailySystemReset(userId) {
 function reconcileDailyResetOnReturn() {
   const userId = String(auth.currentUser?.uid || "").trim();
   if (!userId || (document.visibilityState === "hidden" && !document.hasFocus())) return;
+  resetMinimumDayPlanForUtcDay(userId);
   void runDailySystemReset(userId);
 }
 
@@ -15547,6 +15629,285 @@ function renderDayProgress(details) {
   if (dayProgressNoteEl) dayProgressNoteEl.textContent = note;
 }
 
+let minimumDayPlan = { userId: "", dateKey: "", energy: "", templateId: "" };
+let minimumDayPlanResetTimeoutId = null;
+const MINIMUM_DAY_ENERGY_LEVELS = new Set(["low", "some", "more"]);
+
+function clearMinimumDayPlanResetSchedule() {
+  if (!minimumDayPlanResetTimeoutId) return;
+  clearTimeout(minimumDayPlanResetTimeoutId);
+  minimumDayPlanResetTimeoutId = null;
+}
+
+function resetMinimumDayPlanForUtcDay(userId) {
+  if (minimumDayPlan.userId !== userId || minimumDayPlan.dateKey === getTodayKey()) return;
+  minimumDayPlan = { userId, dateKey: getTodayKey(), energy: "", templateId: "" };
+  renderMinimumDayPlan();
+}
+
+function scheduleMinimumDayPlanReset(userId) {
+  clearMinimumDayPlanResetSchedule();
+  if (!userId) return;
+
+  minimumDayPlanResetTimeoutId = setTimeout(() => {
+    if (auth.currentUser?.uid !== userId) {
+      clearMinimumDayPlanResetSchedule();
+      return;
+    }
+    resetMinimumDayPlanForUtcDay(userId);
+    scheduleMinimumDayPlanReset(userId);
+  }, getMillisecondsUntilNextMidnight());
+}
+
+const MINIMUM_DAY_PLAN_TEMPLATES = {
+  low: [
+    {
+      id: "gentle-reset",
+      title: "A gentle reset",
+      duration: "15 min",
+      steps: [
+        { time: "2 min", text: "Choose one immediate need: get comfortable, have a drink or snack if useful, or pause." },
+        { time: "5 min", task: true, text: "If it feels manageable, try the first small step on {task}; you can stop after five minutes.", noTaskText: "If useful, choose one tiny thing that needs doing and try only its first step." },
+        { time: "8 min", text: "You might take a quiet pause; you can stop here or choose another small step if it feels right." }
+      ]
+    },
+    {
+      id: "one-thing",
+      title: "One thing, then rest",
+      duration: "15 min",
+      steps: [
+        { time: "2 min", text: "If something needs attention today, choose just one thing; anything else can wait if possible." },
+        { time: "5 min", text: "If useful, write down the first tiny action—or decide what can wait. Either choice is progress." },
+        { time: "8 min", text: "A short rest may help. Take a pause, then decide whether you want to reassess." }
+      ]
+    },
+    {
+      id: "make-it-easier",
+      title: "Make the next step easier",
+      duration: "15 min",
+      steps: [
+        { time: "3 min", text: "If it would make starting easier, open what you need, gather supplies, or get comfortable." },
+        { time: "5 min", task: true, text: "You could try the easiest part of {task} for five minutes; that is enough.", noTaskText: "Pick the easiest next step on something you already need to do; five minutes is enough." },
+        { time: "7 min", text: "Pause here. Continue only if it feels manageable." }
+      ]
+    }
+  ],
+  some: [
+    {
+      id: "focused-block",
+      title: "One focused block",
+      duration: "30 min",
+      steps: [
+        { time: "5 min", text: "Gather what you need for a focused block, and reduce one distraction if practical." },
+        { time: "20 min", task: true, text: "If it feels right, spend up to twenty minutes on {task}; progress is enough.", noTaskText: "If no saved task fits, choose one thing already on your mind and give it up to twenty minutes." },
+        { time: "5 min", text: "If useful, note what moved forward and where you might pick it up next time." }
+      ]
+    },
+    {
+      id: "close-a-loop",
+      title: "Close one loop",
+      duration: "25 min",
+      steps: [
+        { time: "15 min", task: true, text: "If useful, spend up to fifteen minutes on {task}; it does not need to be finished.", noTaskText: "Choose one small thing already in progress, such as a reply or follow-up, and take its next step." },
+        { time: "10 min", text: "If useful, note what you completed and choose a next step for later; you do not need to start it now." }
+      ]
+    },
+    {
+      id: "progress-and-reset",
+      title: "Progress with a reset",
+      duration: "35 min",
+      steps: [
+        { time: "20 min", task: true, text: "If you have the energy, spend up to twenty minutes on {task}; pause whenever you need.", noTaskText: "Pick one practical action that would make today easier and try its first part." },
+        { time: "5 min", text: "If useful, decide what the next visible step would be; you can leave it for later." },
+        { time: "10 min", text: "If it would help, clear one small space, put away your materials, or get ready for your next activity." }
+      ]
+    }
+  ],
+  more: [
+    {
+      id: "two-focus-blocks",
+      title: "Two focused blocks",
+      duration: "50 min",
+      steps: [
+        { time: "25 min", task: true, text: "If you want a focus block, spend up to twenty-five minutes on {task}; one meaningful chunk is enough.", noTaskText: "Choose an important task or project you already have in mind and move one useful part forward." },
+        { time: "25 min", task: true, taskIndex: 1, text: "Continue with {task} if you like, or choose another priority; no need to do both.", noTaskText: "If you want to continue, move another part forward; otherwise note where to resume." }
+      ]
+    },
+    {
+      id: "focus-then-reset",
+      title: "Focus, then follow through",
+      duration: "50 min",
+      steps: [
+        { time: "30 min", task: true, text: "If it suits your energy, give {task} up to thirty minutes; stop or pause whenever you need.", noTaskText: "Choose a priority you want to move forward and give one useful part a focused try." },
+        { time: "20 min", text: "If useful, send an update, organize materials, or prepare the next step for something you are working on." }
+      ]
+    },
+    {
+      id: "work-in-chunks",
+      title: "Work in chunks",
+      duration: "40 min",
+      steps: [
+        { time: "20 min", task: true, text: "If you want, spend up to twenty minutes on {task}; choose one part to move forward.", noTaskText: "Choose a project you want to move forward and spend up to twenty minutes on one clear part." },
+        { time: "20 min", text: "Make tomorrow easier if you like: set out what you need, write the first step, or leave yourself a note for later." }
+      ]
+    }
+  ]
+};
+
+function getMinimumDayPlanTemplate(userId, dateKey, energy, preferredTemplateId = "") {
+  const templates = MINIMUM_DAY_PLAN_TEMPLATES[energy] || [];
+  if (!templates.length) return null;
+  const preferred = templates.find((template) => template.id === preferredTemplateId);
+  if (preferred) return preferred;
+
+  const seed = `${userId}:${dateKey}:${energy}`;
+  let hash = 0;
+  for (let index = 0; index < seed.length; index += 1) {
+    hash = (hash * 31 + seed.charCodeAt(index)) >>> 0;
+  }
+  return templates[hash % templates.length];
+}
+
+function renderMinimumDayPlan() {
+  const summary = document.getElementById("minimumDayPlanSummary");
+  const actionsList = document.getElementById("minimumDayPlanActions");
+  if (!summary || !actionsList) return;
+
+  const todayKey = getTodayKey();
+  const selectedEnergy = minimumDayPlan.dateKey === todayKey ? minimumDayPlan.energy : "";
+  const tryAnotherButton = document.getElementById("minimumDayTryAnotherBtn");
+  if (tryAnotherButton) tryAnotherButton.hidden = !selectedEnergy;
+  const energyPicker = document.querySelector(".minimum-day-energy");
+  if (energyPicker) {
+    if (selectedEnergy) energyPicker.dataset.selectedEnergy = selectedEnergy;
+    else delete energyPicker.dataset.selectedEnergy;
+  }
+  document.querySelectorAll("[data-energy-option]").forEach((option) => {
+    const input = option.querySelector('input[type="radio"]');
+    if (input) input.checked = option.dataset.energyOption === selectedEnergy;
+  });
+
+  actionsList.replaceChildren();
+  if (!selectedEnergy) {
+    summary.textContent = "Pick the amount of energy that feels right, or leave this untouched.";
+    return;
+  }
+
+  const template = getMinimumDayPlanTemplate(
+    minimumDayPlan.userId,
+    todayKey,
+    selectedEnergy,
+    minimumDayPlan.templateId
+  );
+  if (!template) return;
+  const pendingTasks = getTodayTaskEntries()
+    .filter((entry) => !entry?.completed && String(entry?.text || "").trim())
+    .map((entry) => String(entry.text).trim());
+  summary.textContent = `${template.title} · about ${template.duration}. Times are suggestions; take a break or stop whenever you want.`;
+  template.steps.forEach((step) => {
+    const item = document.createElement("li");
+    item.className = "minimum-day-step";
+    const time = document.createElement("span");
+    time.className = "minimum-day-step-time";
+    time.textContent = step.time;
+    const text = document.createElement("span");
+    text.className = "minimum-day-step-copy";
+    const taskIndex = Number.isInteger(step.taskIndex) ? step.taskIndex : 0;
+    const task = pendingTasks[taskIndex] || pendingTasks[0];
+    if (step.task) {
+      const shortTask = task && task.length > 72 ? `${task.slice(0, 69).trimEnd()}…` : task;
+      text.textContent = shortTask
+        ? step.text.replace("{task}", `“${shortTask}”`)
+        : step.noTaskText;
+    } else {
+      text.textContent = step.text;
+    }
+    item.append(time, text);
+    actionsList.appendChild(item);
+  });
+}
+
+async function loadMinimumDayPlan(userId) {
+  scheduleMinimumDayPlanReset(userId);
+  minimumDayPlan = { userId, dateKey: getTodayKey(), energy: "", templateId: "" };
+  try {
+    const snapshot = await fsGetDoc(doc(db, "users", userId, "settings", "minimumDayPlan"), "minimumDayPlan");
+    if (!isActiveDataLoadUser(userId)) return;
+    const data = snapshot.exists ? snapshot.data || {} : {};
+    if (data.dateKey === getTodayKey() && MINIMUM_DAY_ENERGY_LEVELS.has(data.energy)) {
+      const template = getMinimumDayPlanTemplate(userId, data.dateKey, data.energy, data.templateId);
+      minimumDayPlan = { userId, dateKey: data.dateKey, energy: data.energy, templateId: template?.id || "" };
+      if (template && data.templateId !== template.id) {
+        void fsSetDoc(
+          doc(db, "users", userId, "settings", "minimumDayPlan"),
+          { templateId: template.id, updatedAt: serverTimestamp() },
+          "minimumDayPlan",
+          { merge: true }
+        ).catch((err) => notifyFirestoreError(err));
+      }
+    }
+    renderMinimumDayPlan();
+  } catch (err) {
+    if (!isActiveDataLoadUser(userId)) return;
+    notifyFirestoreError(err);
+  }
+}
+
+async function selectMinimumDayEnergy(energy) {
+  const user = auth.currentUser;
+  if (!user || !MINIMUM_DAY_ENERGY_LEVELS.has(energy)) return;
+
+  const previousPlan = minimumDayPlan;
+  const dateKey = getTodayKey();
+  const template = getMinimumDayPlanTemplate(user.uid, dateKey, energy);
+  const nextPlan = { userId: user.uid, dateKey, energy, templateId: template?.id || "" };
+  minimumDayPlan = nextPlan;
+  renderMinimumDayPlan();
+  try {
+    await fsSetDoc(
+      doc(db, "users", user.uid, "settings", "minimumDayPlan"),
+      { dateKey: nextPlan.dateKey, energy, templateId: nextPlan.templateId, updatedAt: serverTimestamp() },
+      "minimumDayPlan",
+      { merge: true }
+    );
+  } catch (err) {
+    if (auth.currentUser?.uid === user.uid) {
+      minimumDayPlan = previousPlan;
+      renderMinimumDayPlan();
+    }
+    notifyFirestoreError(err);
+  }
+}
+
+async function cycleMinimumDayPlan() {
+  const user = auth.currentUser;
+  const todayKey = getTodayKey();
+  const energy = minimumDayPlan.dateKey === todayKey ? minimumDayPlan.energy : "";
+  const templates = MINIMUM_DAY_PLAN_TEMPLATES[energy] || [];
+  if (!user || !templates.length) return;
+
+  const currentIndex = Math.max(0, templates.findIndex((template) => template.id === minimumDayPlan.templateId));
+  const nextTemplate = templates[(currentIndex + 1) % templates.length];
+  const previousPlan = minimumDayPlan;
+  const nextPlan = { userId: user.uid, dateKey: todayKey, energy, templateId: nextTemplate.id };
+  minimumDayPlan = nextPlan;
+  renderMinimumDayPlan();
+  try {
+    await fsSetDoc(
+      doc(db, "users", user.uid, "settings", "minimumDayPlan"),
+      { dateKey: todayKey, energy, templateId: nextTemplate.id, updatedAt: serverTimestamp() },
+      "minimumDayPlan",
+      { merge: true }
+    );
+  } catch (err) {
+    if (auth.currentUser?.uid === user.uid) {
+      minimumDayPlan = previousPlan;
+      renderMinimumDayPlan();
+    }
+    notifyFirestoreError(err);
+  }
+}
+
 function updateDashboardFocus() {
   if (!todayFocusActionEl) return;
   const todayKey = getTodayKey();
@@ -15597,6 +15958,9 @@ function updateDashboardFocus() {
   todayFocusActionEl.innerText = focusCopy.action;
   if (todayFocusStateEl) todayFocusStateEl.innerText = focusCopy.state;
   renderWellbeingSuggestionDetails(todayFocusPromptEl, focusCopy);
+  if (welcomeBackThisSession && todayFocusPromptEl) {
+    todayFocusPromptEl.textContent = "Welcome back. No catching up needed—start wherever you are, with one small thing or simply a pause.";
+  }
   const button = todayFocusActionEl.closest(".dashboard-focus-checkin")?.querySelector(".dashboard-focus-button");
   if (button) {
     button.hidden = !focusCopy.type;
@@ -15619,6 +15983,7 @@ function updateDashboardFocus() {
       todayFocusPrioritiesEl.appendChild(item);
     });
   }
+  renderMinimumDayPlan();
 }
 
 function updateWellnessScore() {
@@ -19610,7 +19975,7 @@ function classifyIntent(input) {
     { key: "smalltalk-activity", score: /\b(what are you doing|what are u doing|wyd|wyd rn|what you doing|what you up to)\b/.test(msg) ? 0.97 : 0 },
     {
       key: "date-local",
-      score: /\b(what(?:['’]s|s| is)\s+(?:the\s+)?(?:day|date|time)(?:\s+is)?(?:\s+it)?(?:\s+today)?|what\s+day\s+is\s+it|what\s+date\s+is\s+it|what\s+time\s+is\s+it|today(?:['’]s)?\s+(?:day|date)|which\s+(?:day|date)\s+is\s+it|day\s*\/\s*date\b)\b/.test(msg)
+      score: /\b(what(?:['’]s|s| is)\s+(?:the\s+)?(?:day|date|time)(?:\s+is)?(?:\s+it)?(?:\s+today)?|what\s+day\s+is\s+it|what\s+date\s+is\s+it|what\s+time\s+is\s+it|today(?:['’]s)?\s+(?:day|date)|which\s+(?:day|date)\s+is\s+it|day\s*\/\s*date\b|(?:current|local)\s+time|time\s+now|(?:tell|show)\s+me\s+(?:the\s+)?time)\b/.test(msg)
         ? 0.995
         : 0
     },
@@ -22196,6 +22561,22 @@ async function buildSmartAiResponse(input, user) {
     && !/\bnot\s+(?:too\s+)?bad\b/.test(checkInAnswer)
   ) || /\bnot\s+(?:(?:too|so)\s+)?(?:good|great|fine|okay|ok|well|happy)\b/.test(checkInAnswer);
   const intent = classifyIntent(normalizedInput);
+  if (intent.key === "date-local") {
+    aiSessionState.turnCount += 1;
+    aiSessionState.lastUserMessage = normalizedInput;
+    aiSessionState.userEmotion = detectEmotionFromText(checkInAnswer);
+    aiSessionState.userEmotionDetailed = detectDetailedEmotionFromText(checkInAnswer);
+    aiSessionState.lastIntent = intent.key;
+    aiSessionState.lastAdvice = [];
+    aiSessionState.awaitingCheckIn = false;
+    aiSessionState.lastAssistantQuestion = "";
+    aiSessionState.conversationSummary = "Answered a device-local date/time question.";
+    pushTopicHistory(intent.key);
+    return {
+      response: buildDeviceLocalDateReply(),
+      isHtml: false
+    };
+  }
   const boredFollowup = buildBoredFollowupResponse(normalizedInput);
   if (boredFollowup) {
     aiSessionState.lastAdvice = [];
@@ -22541,14 +22922,6 @@ async function buildSmartAiResponse(input, user) {
     aiSessionState.lastIntent = "smalltalk-activity";
     return {
       response: `${stylePrefix}I’m analyzing your dashboard state in real time: tasks (${snapshot.doneTasks}/${snapshot.totalTasks}), hydration (${snapshot.waterToday}/${snapshot.todayGoal}), sleep (${snapshot.sleepToday || 0}h), and mood. I can either reason deeply or execute direct commands for you.`,
-      isHtml: false
-    };
-  }
-
-  if (intent.key === "date-local") {
-    aiSessionState.lastIntent = "date-local";
-    return {
-      response: buildDeviceLocalDateReply(),
       isHtml: false
     };
   }
@@ -23962,17 +24335,133 @@ async function aiChat(){
 }
 
 // Reminders
+let reminderQuietHours = { enabled: false, startTime: "22:00", endTime: "08:00" };
+const reminderScheduleReconciliations = new Map();
+
 function clearReminderTimer(reminderId) {
   const timerId = reminderIntervals.get(reminderId);
   if (timerId) {
     clearInterval(timerId);
+    clearTimeout(timerId);
     reminderIntervals.delete(reminderId);
   }
 }
 
 function clearAllReminderTimers() {
   reminderIntervals.forEach((timerId) => clearInterval(timerId));
+  reminderIntervals.forEach((timerId) => clearTimeout(timerId));
   reminderIntervals.clear();
+  reminderScheduleReconciliations.clear();
+}
+
+function isValidReminderQuietTime(value) {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(value || ""));
+}
+
+function getReminderQuietTimeValue(period) {
+  return document.getElementById(`reminderQuietHours${period}Time`)?.value || "";
+}
+
+function setReminderQuietTimeValue(period, value) {
+  const timeInput = document.getElementById(`reminderQuietHours${period}Time`);
+  if (timeInput) timeInput.value = value || "00:00";
+}
+
+setReminderQuietTimeValue("Start", reminderQuietHours.startTime);
+setReminderQuietTimeValue("End", reminderQuietHours.endTime);
+
+function getReminderQuietHoursEndAt(now = new Date()) {
+  if (!reminderQuietHours.enabled) return null;
+  const { startTime, endTime } = reminderQuietHours;
+  if (!isValidReminderQuietTime(startTime) || !isValidReminderQuietTime(endTime) || startTime === endTime) return null;
+
+  const [startHour, startMinute] = startTime.split(":").map(Number);
+  const [endHour, endMinute] = endTime.split(":").map(Number);
+  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+  const startMinutes = startHour * 60 + startMinute;
+  const endMinutes = endHour * 60 + endMinute;
+  const crossesMidnight = startMinutes > endMinutes;
+  const isQuiet = crossesMidnight
+    ? currentMinutes >= startMinutes || currentMinutes < endMinutes
+    : currentMinutes >= startMinutes && currentMinutes < endMinutes;
+  if (!isQuiet) return null;
+
+  const endAt = new Date(now);
+  endAt.setHours(endHour, endMinute, 0, 0);
+  if ((crossesMidnight && currentMinutes >= startMinutes) || endAt.getTime() <= now.getTime()) {
+    endAt.setDate(endAt.getDate() + 1);
+  }
+  return endAt;
+}
+
+function formatReminderClock(date) {
+  return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function renderReminderQuietHoursStatus() {
+  const enabledInput = document.getElementById("reminderQuietHoursEnabled");
+  const status = document.getElementById("reminderQuietHoursStatus");
+  if (enabledInput) enabledInput.checked = reminderQuietHours.enabled;
+  setReminderQuietTimeValue("Start", reminderQuietHours.startTime);
+  setReminderQuietTimeValue("End", reminderQuietHours.endTime);
+  if (status) {
+    status.textContent = reminderQuietHours.enabled
+      ? `Quiet hours are on daily from ${reminderQuietHours.startTime} to ${reminderQuietHours.endTime}. Due reminders will wait until they end.`
+      : "Quiet hours are off. You can still snooze a reminder for 10 minutes.";
+  }
+}
+
+async function loadReminderQuietHours(userId) {
+  reminderQuietHours = { enabled: false, startTime: "22:00", endTime: "08:00" };
+  renderReminderQuietHoursStatus();
+  try {
+    const snapshot = await fsGetDoc(doc(db, "users", userId, "settings", "reminderQuietHours"), "reminderQuietHours");
+    if (!isActiveDataLoadUser(userId)) return;
+    const data = snapshot.exists ? snapshot.data || {} : {};
+    const startTime = isValidReminderQuietTime(data.startTime) ? data.startTime : "22:00";
+    const endTime = isValidReminderQuietTime(data.endTime) ? data.endTime : "08:00";
+    reminderQuietHours = {
+      enabled: data.enabled === true && startTime !== endTime,
+      startTime,
+      endTime
+    };
+    renderReminderQuietHoursStatus();
+  } catch (err) {
+    if (!isActiveDataLoadUser(userId)) return;
+    notifyFirestoreError(err);
+  }
+}
+
+async function saveReminderQuietHours() {
+  const user = auth.currentUser;
+  if (!user) {
+    showToast("Please sign in first.");
+    return;
+  }
+  const enabled = document.getElementById("reminderQuietHoursEnabled")?.checked === true;
+  const startTime = getReminderQuietTimeValue("Start");
+  const endTime = getReminderQuietTimeValue("End");
+  const status = document.getElementById("reminderQuietHoursStatus");
+  if (!isValidReminderQuietTime(startTime) || !isValidReminderQuietTime(endTime) || startTime === endTime) {
+    if (status) status.textContent = "Choose two different times in 24-hour HH:MM format.";
+    return;
+  }
+
+  const nextSettings = { enabled, startTime, endTime };
+  try {
+    await fsSetDoc(
+      doc(db, "users", user.uid, "settings", "reminderQuietHours"),
+      { ...nextSettings, updatedAt: serverTimestamp() },
+      "reminderQuietHours",
+      { merge: true }
+    );
+    if (auth.currentUser?.uid !== user.uid) return;
+    reminderQuietHours = nextSettings;
+    renderReminderQuietHoursStatus();
+    reminderScheduleReconciliations.forEach((reconcile) => reconcile());
+  } catch (err) {
+    notifyFirestoreError(err);
+  }
 }
 
 function getReminderSortMs(entry) {
@@ -24068,7 +24557,10 @@ function renderReminder(entry, options = {}) {
   label.className = "item-text";
   let reminderTextValue = entry.text || "Reminder";
   const reminderMinutes = Number(entry.minutes) || 0;
-  const targetAtMs = Number(entry.targetAtMs) || (getServerNowDate().getTime() + reminderMinutes * 60000);
+  let targetAtMs = Number(entry.targetAtMs) || (getServerNowDate().getTime() + reminderMinutes * 60000);
+  let secondsRemaining = 0;
+  let quietHoursDeferred = entry.quietHoursDeferred === true;
+  let shouldPlayOnDue = targetAtMs > getServerNowDate().getTime() || quietHoursDeferred;
 
   const actions = document.createElement("div");
   actions.className = "item-actions";
@@ -24095,7 +24587,8 @@ function renderReminder(entry, options = {}) {
 
     reminderTextValue = trimmedText;
     entry.text = trimmedText;
-    setLabelText(secondsRemaining);
+    snoozeBtn.setAttribute("aria-label", `Snooze ${reminderTextValue} for 10 minutes`);
+    renderReminderLabel();
   };
 
   const deleteBtn = document.createElement("button");
@@ -24105,6 +24598,7 @@ function renderReminder(entry, options = {}) {
     if (!await appConfirm(`Delete reminder "${reminderTextValue}"?`, { title: "Delete reminder", confirmText: "Delete" })) return;
     const user = auth.currentUser;
     clearReminderTimer(entry.id);
+    reminderScheduleReconciliations.delete(entry.id);
 
     if (user && entry.id) {
       try {
@@ -24131,24 +24625,120 @@ function renderReminder(entry, options = {}) {
     label.textContent = `• ${reminderTextValue} – ${formatReminderDurationFromSeconds(secondsLeft)} left`;
   };
 
-  let secondsRemaining = Math.max(0, Math.ceil((targetAtMs - getServerNowDate().getTime()) / 1000));
-  setLabelText(secondsRemaining);
-
-  if (secondsRemaining > 0) {
-    const timer = setInterval(() => {
-      secondsRemaining -= 1;
-      if (secondsRemaining <= 0) {
-        clearReminderTimer(entry.id);
-        setLabelText(0);
-        void playReminderChimeWithAudioDucking(reminderTextValue);
-        return;
-      }
-      setLabelText(secondsRemaining);
-    }, 1000);
-    if (entry.id) reminderIntervals.set(entry.id, timer);
+  function renderReminderLabel() {
+    const quietEnd = quietHoursDeferred ? getReminderQuietHoursEndAt() : null;
+    if (quietEnd) {
+      label.textContent = `• ${reminderTextValue} – Snoozed until ${formatReminderClock(quietEnd)} (quiet hours)`;
+      return;
+    }
+    setLabelText(secondsRemaining);
   }
 
-  actions.append(editBtn, deleteBtn);
+  function updateQuietDeferralState(nextTargetAtMs, isDeferred) {
+    const nowMs = getServerNowDate().getTime();
+    const nextMinutes = Math.max(0, Math.ceil((nextTargetAtMs - nowMs) / 60000));
+    const targetChanged = Math.abs(targetAtMs - nextTargetAtMs) >= 1000;
+    const deferralChanged = entry.quietHoursDeferred !== isDeferred;
+    targetAtMs = nextTargetAtMs;
+    entry.targetAtMs = nextTargetAtMs;
+    entry.minutes = nextMinutes;
+    entry.quietHoursDeferred = isDeferred;
+    quietHoursDeferred = isDeferred;
+    if (!entry.id || (!targetChanged && !deferralChanged)) return;
+    const user = auth.currentUser;
+    if (!user) return;
+    void fsUpdateDoc(doc(db, "users", user.uid, "reminders", entry.id), {
+      targetAtMs: nextTargetAtMs,
+      minutes: nextMinutes,
+      quietHoursDeferred: isDeferred
+    }, "reminders").catch((err) => notifyFirestoreError(err));
+  }
+
+  function reconcileReminderSchedule() {
+    if (entry.id) clearReminderTimer(entry.id);
+    if (quietHoursDeferred) {
+      const quietEnd = getReminderQuietHoursEndAt();
+      if (quietEnd) {
+        updateQuietDeferralState(quietEnd.getTime(), true);
+      } else {
+        shouldPlayOnDue = true;
+        updateQuietDeferralState(getServerNowDate().getTime(), false);
+      }
+    }
+    secondsRemaining = Math.max(0, Math.ceil((targetAtMs - getServerNowDate().getTime()) / 1000));
+    if (secondsRemaining > 0) {
+      renderReminderLabel();
+      const timer = setInterval(() => {
+        secondsRemaining = Math.max(0, Math.ceil((targetAtMs - getServerNowDate().getTime()) / 1000));
+        if (secondsRemaining <= 0) {
+          reconcileReminderSchedule();
+          return;
+        }
+        renderReminderLabel();
+      }, 1000);
+      if (entry.id) reminderIntervals.set(entry.id, timer);
+      return;
+    }
+
+    const quietEnd = getReminderQuietHoursEndAt();
+    if (quietEnd && shouldPlayOnDue) {
+      updateQuietDeferralState(quietEnd.getTime(), true);
+      renderReminderLabel();
+      const timer = setTimeout(() => {
+        if (entry.id) reminderIntervals.delete(entry.id);
+        reconcileReminderSchedule();
+      }, Math.max(1000, quietEnd.getTime() - Date.now() + 150));
+      if (entry.id) reminderIntervals.set(entry.id, timer);
+      return;
+    }
+
+    const shouldPlayDeferredReminder = quietHoursDeferred || shouldPlayOnDue;
+    quietHoursDeferred = false;
+    shouldPlayOnDue = false;
+    secondsRemaining = 0;
+    renderReminderLabel();
+    if (shouldPlayDeferredReminder) {
+      if (entry.quietHoursDeferred === true) updateQuietDeferralState(targetAtMs, false);
+      void playReminderChimeWithAudioDucking(reminderTextValue);
+    }
+  }
+
+  const snoozeBtn = document.createElement("button");
+  snoozeBtn.type = "button";
+  snoozeBtn.className = "reminder-snooze-btn";
+  snoozeBtn.textContent = "Snooze 10 min";
+  snoozeBtn.setAttribute("aria-label", `Snooze ${reminderTextValue} for 10 minutes`);
+  snoozeBtn.onclick = async () => {
+    const user = auth.currentUser;
+    if (!user || !entry.id) return;
+    const nowMs = getServerNowDate().getTime();
+    let nextTargetAtMs = nowMs + 10 * 60 * 1000;
+    const quietEnd = getReminderQuietHoursEndAt();
+    if (quietEnd) nextTargetAtMs = Math.max(nextTargetAtMs, quietEnd.getTime());
+    const nextMinutes = Math.max(1, Math.ceil((nextTargetAtMs - nowMs) / 60000));
+    try {
+      await fsUpdateDoc(doc(db, "users", user.uid, "reminders", entry.id), {
+        targetAtMs: nextTargetAtMs,
+        minutes: nextMinutes,
+        quietHoursDeferred: false
+      }, "reminders");
+      if (auth.currentUser?.uid !== user.uid) return;
+      targetAtMs = nextTargetAtMs;
+      entry.targetAtMs = nextTargetAtMs;
+      entry.minutes = nextMinutes;
+      entry.quietHoursDeferred = false;
+      quietHoursDeferred = false;
+      shouldPlayOnDue = true;
+      reconcileReminderSchedule();
+    } catch (err) {
+      notifyFirestoreError(err);
+    }
+  };
+
+  if (entry.id) reminderScheduleReconciliations.set(entry.id, reconcileReminderSchedule);
+  reconcileReminderSchedule();
+
+  actions.append(editBtn, deleteBtn, snoozeBtn);
   li.append(label, actions);
   if (insertAtTop && reminders.firstChild) {
     reminders.insertBefore(li, reminders.firstChild);
@@ -24160,6 +24750,7 @@ function renderReminder(entry, options = {}) {
 async function loadReminders(userId) {
   reminders.innerHTML = "";
   clearAllReminderTimers();
+  await loadReminderQuietHours(userId);
 
   try {
     const snapshot = await getDocs(collection(db, "users", userId, "reminders"));
@@ -27215,6 +27806,8 @@ async function buildExportPayloadForUser(userId, userMeta = {}, dbInstance = db)
   const waterSettingsSnap = await fsGetDoc(doc(dbInstance, "users", userId, "settings", "water"), 'water');
   const sleepSettingsSnap = await fsGetDoc(doc(dbInstance, "users", userId, "settings", "sleep"), 'sleep');
   const dailyRoutineSnap = await fsGetDoc(doc(dbInstance, "users", userId, "settings", "dailyRoutine"), 'dailyRoutine');
+  const minimumDayPlanSnap = await fsGetDoc(doc(dbInstance, "users", userId, "settings", "minimumDayPlan"), 'minimumDayPlan');
+  const reminderQuietHoursSnap = await fsGetDoc(doc(dbInstance, "users", userId, "settings", "reminderQuietHours"), 'reminderQuietHours');
   const dailyChallengeSnap = await fsGetDoc(doc(dbInstance, "users", userId, "settings", "dailyChallenge"), 'dailyChallenge');
   const weeklyTargetsSnap = await fsGetDoc(doc(dbInstance, "users", userId, "settings", "weeklyTargets"), 'weeklyTargets');
   const habitQuestSnap = await fsGetDoc(doc(dbInstance, "users", userId, "settings", "habitQuest"), 'habitQuest');
@@ -27257,6 +27850,8 @@ async function buildExportPayloadForUser(userId, userMeta = {}, dbInstance = db)
     waterSettings: waterSettingsSnap.exists ? waterSettingsSnap.data : null,
     sleepSettings: sleepSettingsSnap.exists ? sleepSettingsSnap.data : null,
     dailyRoutine: dailyRoutineSnap.exists ? dailyRoutineSnap.data : null,
+    minimumDayPlan: minimumDayPlanSnap.exists ? minimumDayPlanSnap.data : null,
+    reminderQuietHours: reminderQuietHoursSnap.exists ? reminderQuietHoursSnap.data : null,
     dailyChallengeSettings: dailyChallengeSnap.exists ? dailyChallengeSnap.data : null,
     weeklyTargets: weeklyTargetsSnap.exists ? weeklyTargetsSnap.data : null,
     habitQuest: habitQuestSnap.exists ? habitQuestSnap.data : null,
@@ -27607,6 +28202,8 @@ async function applyImportPayloadToCurrentUser(user, payload) {
   await deleteDoc(doc(db, "users", user.uid, "settings", "weeklyTargets")).catch((err) => structuredLog('warn', 'import.delete.weekly', err?.message || String(err)));
   await deleteDoc(doc(db, "users", user.uid, "settings", "habitQuest")).catch((err) => structuredLog('warn', 'import.delete.quest', err?.message || String(err)));
   await deleteDoc(doc(db, "users", user.uid, "settings", "dailyRoutine")).catch((err) => structuredLog('warn', 'import.delete.routine', err?.message || String(err)));
+  await deleteDoc(doc(db, "users", user.uid, "settings", "minimumDayPlan")).catch((err) => structuredLog('warn', 'import.delete.minimumDay', err?.message || String(err)));
+  await deleteDoc(doc(db, "users", user.uid, "settings", "reminderQuietHours")).catch((err) => structuredLog('warn', 'import.delete.reminderQuietHours', err?.message || String(err)));
   await deleteDoc(doc(db, "users", user.uid, "insights", "current")).catch((err) => structuredLog('warn', 'import.delete.current', err?.message || String(err)));
   await deleteDoc(doc(db, "users", user.uid, "insights", "barGraphs")).catch((err) => structuredLog('warn', 'import.delete.graphs', err?.message || String(err)));
   persistedBarGraphs = null;
@@ -27713,7 +28310,8 @@ async function applyImportPayloadToCurrentUser(user, payload) {
       targetAtMs,
       createdAt: normalizeExportTime(entry.createdAt || entry.time),
       completed: !!entry.completed,
-      completedAt: entry.completedAt ? normalizeExportTime(entry.completedAt) : null
+      completedAt: entry.completedAt ? normalizeExportTime(entry.completedAt) : null,
+      quietHoursDeferred: entry.quietHoursDeferred === true
     });
   }));
 
@@ -27728,6 +28326,35 @@ async function applyImportPayloadToCurrentUser(user, payload) {
       bedtimeEnabled: !!payload.sleepSettings.bedtimeEnabled,
       bedtimeTime: String(payload.sleepSettings.bedtimeTime || ""),
       bedtimeMeridiem: ""
+    }, { merge: true });
+  }
+
+  if (payload.minimumDayPlan && typeof payload.minimumDayPlan === "object") {
+    const dateKey = String(payload.minimumDayPlan.dateKey || "");
+    const energy = String(payload.minimumDayPlan.energy || "");
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateKey) && MINIMUM_DAY_ENERGY_LEVELS.has(energy)) {
+      const template = getMinimumDayPlanTemplate(user.uid, dateKey, energy, payload.minimumDayPlan.templateId);
+      await setDoc(doc(db, "users", user.uid, "settings", "minimumDayPlan"), {
+        dateKey,
+        energy,
+        templateId: template?.id || "",
+        updatedAt: normalizeExportTime(payload.minimumDayPlan.updatedAt)
+      }, { merge: true });
+    }
+  }
+
+  if (payload.reminderQuietHours && typeof payload.reminderQuietHours === "object") {
+    const startTime = isValidReminderQuietTime(payload.reminderQuietHours.startTime)
+      ? payload.reminderQuietHours.startTime
+      : "22:00";
+    const endTime = isValidReminderQuietTime(payload.reminderQuietHours.endTime)
+      ? payload.reminderQuietHours.endTime
+      : "08:00";
+    await setDoc(doc(db, "users", user.uid, "settings", "reminderQuietHours"), {
+      enabled: payload.reminderQuietHours.enabled === true && startTime !== endTime,
+      startTime,
+      endTime,
+      updatedAt: normalizeExportTime(payload.reminderQuietHours.updatedAt)
     }, { merge: true });
   }
 
@@ -27788,6 +28415,7 @@ async function applyImportPayloadToCurrentUser(user, payload) {
     loadRescueEvents(user.uid),
     loadHabitQuest(user.uid),
     loadDailyRoutine(user.uid),
+    loadMinimumDayPlan(user.uid),
     loadWaterData(user.uid),
     loadSleepData(user.uid),
     loadMusicSessions(user.uid),
@@ -28138,12 +28766,17 @@ Object.assign(window, {
   closeWellnessScoreInfoModal,
   focusDashboardCard,
   setNextWeekTargets,
+  openWeeklyHelpRecapModal,
+  closeWeeklyHelpRecapModal,
+  selectMinimumDayEnergy,
+  cycleMinimumDayPlan,
   applyRecoverySchedule,
   nextInsightMetric,
   signOutUser,
   aiChat,
   clearAiChats,
   addReminder,
+  saveReminderQuietHours,
   addTask,
   calculateFinance,
   saveMood,

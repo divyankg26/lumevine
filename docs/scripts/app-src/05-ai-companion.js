@@ -1236,7 +1236,7 @@ function classifyIntent(input) {
     { key: "smalltalk-activity", score: /\b(what are you doing|what are u doing|wyd|wyd rn|what you doing|what you up to)\b/.test(msg) ? 0.97 : 0 },
     {
       key: "date-local",
-      score: /\b(what(?:['’]s|s| is)\s+(?:the\s+)?(?:day|date|time)(?:\s+is)?(?:\s+it)?(?:\s+today)?|what\s+day\s+is\s+it|what\s+date\s+is\s+it|what\s+time\s+is\s+it|today(?:['’]s)?\s+(?:day|date)|which\s+(?:day|date)\s+is\s+it|day\s*\/\s*date\b)\b/.test(msg)
+      score: /\b(what(?:['’]s|s| is)\s+(?:the\s+)?(?:day|date|time)(?:\s+is)?(?:\s+it)?(?:\s+today)?|what\s+day\s+is\s+it|what\s+date\s+is\s+it|what\s+time\s+is\s+it|today(?:['’]s)?\s+(?:day|date)|which\s+(?:day|date)\s+is\s+it|day\s*\/\s*date\b|(?:current|local)\s+time|time\s+now|(?:tell|show)\s+me\s+(?:the\s+)?time)\b/.test(msg)
         ? 0.995
         : 0
     },
@@ -3822,6 +3822,22 @@ async function buildSmartAiResponse(input, user) {
     && !/\bnot\s+(?:too\s+)?bad\b/.test(checkInAnswer)
   ) || /\bnot\s+(?:(?:too|so)\s+)?(?:good|great|fine|okay|ok|well|happy)\b/.test(checkInAnswer);
   const intent = classifyIntent(normalizedInput);
+  if (intent.key === "date-local") {
+    aiSessionState.turnCount += 1;
+    aiSessionState.lastUserMessage = normalizedInput;
+    aiSessionState.userEmotion = detectEmotionFromText(checkInAnswer);
+    aiSessionState.userEmotionDetailed = detectDetailedEmotionFromText(checkInAnswer);
+    aiSessionState.lastIntent = intent.key;
+    aiSessionState.lastAdvice = [];
+    aiSessionState.awaitingCheckIn = false;
+    aiSessionState.lastAssistantQuestion = "";
+    aiSessionState.conversationSummary = "Answered a device-local date/time question.";
+    pushTopicHistory(intent.key);
+    return {
+      response: buildDeviceLocalDateReply(),
+      isHtml: false
+    };
+  }
   const boredFollowup = buildBoredFollowupResponse(normalizedInput);
   if (boredFollowup) {
     aiSessionState.lastAdvice = [];
@@ -4167,14 +4183,6 @@ async function buildSmartAiResponse(input, user) {
     aiSessionState.lastIntent = "smalltalk-activity";
     return {
       response: `${stylePrefix}I’m analyzing your dashboard state in real time: tasks (${snapshot.doneTasks}/${snapshot.totalTasks}), hydration (${snapshot.waterToday}/${snapshot.todayGoal}), sleep (${snapshot.sleepToday || 0}h), and mood. I can either reason deeply or execute direct commands for you.`,
-      isHtml: false
-    };
-  }
-
-  if (intent.key === "date-local") {
-    aiSessionState.lastIntent = "date-local";
-    return {
-      response: buildDeviceLocalDateReply(),
       isHtml: false
     };
   }

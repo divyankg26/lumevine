@@ -412,6 +412,7 @@ async function scheduleDailySystemReset(userId) {
 function reconcileDailyResetOnReturn() {
   const userId = String(auth.currentUser?.uid || "").trim();
   if (!userId || (document.visibilityState === "hidden" && !document.hasFocus())) return;
+  resetMinimumDayPlanForUtcDay(userId);
   void runDailySystemReset(userId);
 }
 
@@ -1673,6 +1674,285 @@ function renderDayProgress(details) {
   if (dayProgressNoteEl) dayProgressNoteEl.textContent = note;
 }
 
+let minimumDayPlan = { userId: "", dateKey: "", energy: "", templateId: "" };
+let minimumDayPlanResetTimeoutId = null;
+const MINIMUM_DAY_ENERGY_LEVELS = new Set(["low", "some", "more"]);
+
+function clearMinimumDayPlanResetSchedule() {
+  if (!minimumDayPlanResetTimeoutId) return;
+  clearTimeout(minimumDayPlanResetTimeoutId);
+  minimumDayPlanResetTimeoutId = null;
+}
+
+function resetMinimumDayPlanForUtcDay(userId) {
+  if (minimumDayPlan.userId !== userId || minimumDayPlan.dateKey === getTodayKey()) return;
+  minimumDayPlan = { userId, dateKey: getTodayKey(), energy: "", templateId: "" };
+  renderMinimumDayPlan();
+}
+
+function scheduleMinimumDayPlanReset(userId) {
+  clearMinimumDayPlanResetSchedule();
+  if (!userId) return;
+
+  minimumDayPlanResetTimeoutId = setTimeout(() => {
+    if (auth.currentUser?.uid !== userId) {
+      clearMinimumDayPlanResetSchedule();
+      return;
+    }
+    resetMinimumDayPlanForUtcDay(userId);
+    scheduleMinimumDayPlanReset(userId);
+  }, getMillisecondsUntilNextMidnight());
+}
+
+const MINIMUM_DAY_PLAN_TEMPLATES = {
+  low: [
+    {
+      id: "gentle-reset",
+      title: "A gentle reset",
+      duration: "15 min",
+      steps: [
+        { time: "2 min", text: "Choose one immediate need: get comfortable, have a drink or snack if useful, or pause." },
+        { time: "5 min", task: true, text: "If it feels manageable, try the first small step on {task}; you can stop after five minutes.", noTaskText: "If useful, choose one tiny thing that needs doing and try only its first step." },
+        { time: "8 min", text: "You might take a quiet pause; you can stop here or choose another small step if it feels right." }
+      ]
+    },
+    {
+      id: "one-thing",
+      title: "One thing, then rest",
+      duration: "15 min",
+      steps: [
+        { time: "2 min", text: "If something needs attention today, choose just one thing; anything else can wait if possible." },
+        { time: "5 min", text: "If useful, write down the first tiny action—or decide what can wait. Either choice is progress." },
+        { time: "8 min", text: "A short rest may help. Take a pause, then decide whether you want to reassess." }
+      ]
+    },
+    {
+      id: "make-it-easier",
+      title: "Make the next step easier",
+      duration: "15 min",
+      steps: [
+        { time: "3 min", text: "If it would make starting easier, open what you need, gather supplies, or get comfortable." },
+        { time: "5 min", task: true, text: "You could try the easiest part of {task} for five minutes; that is enough.", noTaskText: "Pick the easiest next step on something you already need to do; five minutes is enough." },
+        { time: "7 min", text: "Pause here. Continue only if it feels manageable." }
+      ]
+    }
+  ],
+  some: [
+    {
+      id: "focused-block",
+      title: "One focused block",
+      duration: "30 min",
+      steps: [
+        { time: "5 min", text: "Gather what you need for a focused block, and reduce one distraction if practical." },
+        { time: "20 min", task: true, text: "If it feels right, spend up to twenty minutes on {task}; progress is enough.", noTaskText: "If no saved task fits, choose one thing already on your mind and give it up to twenty minutes." },
+        { time: "5 min", text: "If useful, note what moved forward and where you might pick it up next time." }
+      ]
+    },
+    {
+      id: "close-a-loop",
+      title: "Close one loop",
+      duration: "25 min",
+      steps: [
+        { time: "15 min", task: true, text: "If useful, spend up to fifteen minutes on {task}; it does not need to be finished.", noTaskText: "Choose one small thing already in progress, such as a reply or follow-up, and take its next step." },
+        { time: "10 min", text: "If useful, note what you completed and choose a next step for later; you do not need to start it now." }
+      ]
+    },
+    {
+      id: "progress-and-reset",
+      title: "Progress with a reset",
+      duration: "35 min",
+      steps: [
+        { time: "20 min", task: true, text: "If you have the energy, spend up to twenty minutes on {task}; pause whenever you need.", noTaskText: "Pick one practical action that would make today easier and try its first part." },
+        { time: "5 min", text: "If useful, decide what the next visible step would be; you can leave it for later." },
+        { time: "10 min", text: "If it would help, clear one small space, put away your materials, or get ready for your next activity." }
+      ]
+    }
+  ],
+  more: [
+    {
+      id: "two-focus-blocks",
+      title: "Two focused blocks",
+      duration: "50 min",
+      steps: [
+        { time: "25 min", task: true, text: "If you want a focus block, spend up to twenty-five minutes on {task}; one meaningful chunk is enough.", noTaskText: "Choose an important task or project you already have in mind and move one useful part forward." },
+        { time: "25 min", task: true, taskIndex: 1, text: "Continue with {task} if you like, or choose another priority; no need to do both.", noTaskText: "If you want to continue, move another part forward; otherwise note where to resume." }
+      ]
+    },
+    {
+      id: "focus-then-reset",
+      title: "Focus, then follow through",
+      duration: "50 min",
+      steps: [
+        { time: "30 min", task: true, text: "If it suits your energy, give {task} up to thirty minutes; stop or pause whenever you need.", noTaskText: "Choose a priority you want to move forward and give one useful part a focused try." },
+        { time: "20 min", text: "If useful, send an update, organize materials, or prepare the next step for something you are working on." }
+      ]
+    },
+    {
+      id: "work-in-chunks",
+      title: "Work in chunks",
+      duration: "40 min",
+      steps: [
+        { time: "20 min", task: true, text: "If you want, spend up to twenty minutes on {task}; choose one part to move forward.", noTaskText: "Choose a project you want to move forward and spend up to twenty minutes on one clear part." },
+        { time: "20 min", text: "Make tomorrow easier if you like: set out what you need, write the first step, or leave yourself a note for later." }
+      ]
+    }
+  ]
+};
+
+function getMinimumDayPlanTemplate(userId, dateKey, energy, preferredTemplateId = "") {
+  const templates = MINIMUM_DAY_PLAN_TEMPLATES[energy] || [];
+  if (!templates.length) return null;
+  const preferred = templates.find((template) => template.id === preferredTemplateId);
+  if (preferred) return preferred;
+
+  const seed = `${userId}:${dateKey}:${energy}`;
+  let hash = 0;
+  for (let index = 0; index < seed.length; index += 1) {
+    hash = (hash * 31 + seed.charCodeAt(index)) >>> 0;
+  }
+  return templates[hash % templates.length];
+}
+
+function renderMinimumDayPlan() {
+  const summary = document.getElementById("minimumDayPlanSummary");
+  const actionsList = document.getElementById("minimumDayPlanActions");
+  if (!summary || !actionsList) return;
+
+  const todayKey = getTodayKey();
+  const selectedEnergy = minimumDayPlan.dateKey === todayKey ? minimumDayPlan.energy : "";
+  const tryAnotherButton = document.getElementById("minimumDayTryAnotherBtn");
+  if (tryAnotherButton) tryAnotherButton.hidden = !selectedEnergy;
+  const energyPicker = document.querySelector(".minimum-day-energy");
+  if (energyPicker) {
+    if (selectedEnergy) energyPicker.dataset.selectedEnergy = selectedEnergy;
+    else delete energyPicker.dataset.selectedEnergy;
+  }
+  document.querySelectorAll("[data-energy-option]").forEach((option) => {
+    const input = option.querySelector('input[type="radio"]');
+    if (input) input.checked = option.dataset.energyOption === selectedEnergy;
+  });
+
+  actionsList.replaceChildren();
+  if (!selectedEnergy) {
+    summary.textContent = "Pick the amount of energy that feels right, or leave this untouched.";
+    return;
+  }
+
+  const template = getMinimumDayPlanTemplate(
+    minimumDayPlan.userId,
+    todayKey,
+    selectedEnergy,
+    minimumDayPlan.templateId
+  );
+  if (!template) return;
+  const pendingTasks = getTodayTaskEntries()
+    .filter((entry) => !entry?.completed && String(entry?.text || "").trim())
+    .map((entry) => String(entry.text).trim());
+  summary.textContent = `${template.title} · about ${template.duration}. Times are suggestions; take a break or stop whenever you want.`;
+  template.steps.forEach((step) => {
+    const item = document.createElement("li");
+    item.className = "minimum-day-step";
+    const time = document.createElement("span");
+    time.className = "minimum-day-step-time";
+    time.textContent = step.time;
+    const text = document.createElement("span");
+    text.className = "minimum-day-step-copy";
+    const taskIndex = Number.isInteger(step.taskIndex) ? step.taskIndex : 0;
+    const task = pendingTasks[taskIndex] || pendingTasks[0];
+    if (step.task) {
+      const shortTask = task && task.length > 72 ? `${task.slice(0, 69).trimEnd()}…` : task;
+      text.textContent = shortTask
+        ? step.text.replace("{task}", `“${shortTask}”`)
+        : step.noTaskText;
+    } else {
+      text.textContent = step.text;
+    }
+    item.append(time, text);
+    actionsList.appendChild(item);
+  });
+}
+
+async function loadMinimumDayPlan(userId) {
+  scheduleMinimumDayPlanReset(userId);
+  minimumDayPlan = { userId, dateKey: getTodayKey(), energy: "", templateId: "" };
+  try {
+    const snapshot = await fsGetDoc(doc(db, "users", userId, "settings", "minimumDayPlan"), "minimumDayPlan");
+    if (!isActiveDataLoadUser(userId)) return;
+    const data = snapshot.exists ? snapshot.data || {} : {};
+    if (data.dateKey === getTodayKey() && MINIMUM_DAY_ENERGY_LEVELS.has(data.energy)) {
+      const template = getMinimumDayPlanTemplate(userId, data.dateKey, data.energy, data.templateId);
+      minimumDayPlan = { userId, dateKey: data.dateKey, energy: data.energy, templateId: template?.id || "" };
+      if (template && data.templateId !== template.id) {
+        void fsSetDoc(
+          doc(db, "users", userId, "settings", "minimumDayPlan"),
+          { templateId: template.id, updatedAt: serverTimestamp() },
+          "minimumDayPlan",
+          { merge: true }
+        ).catch((err) => notifyFirestoreError(err));
+      }
+    }
+    renderMinimumDayPlan();
+  } catch (err) {
+    if (!isActiveDataLoadUser(userId)) return;
+    notifyFirestoreError(err);
+  }
+}
+
+async function selectMinimumDayEnergy(energy) {
+  const user = auth.currentUser;
+  if (!user || !MINIMUM_DAY_ENERGY_LEVELS.has(energy)) return;
+
+  const previousPlan = minimumDayPlan;
+  const dateKey = getTodayKey();
+  const template = getMinimumDayPlanTemplate(user.uid, dateKey, energy);
+  const nextPlan = { userId: user.uid, dateKey, energy, templateId: template?.id || "" };
+  minimumDayPlan = nextPlan;
+  renderMinimumDayPlan();
+  try {
+    await fsSetDoc(
+      doc(db, "users", user.uid, "settings", "minimumDayPlan"),
+      { dateKey: nextPlan.dateKey, energy, templateId: nextPlan.templateId, updatedAt: serverTimestamp() },
+      "minimumDayPlan",
+      { merge: true }
+    );
+  } catch (err) {
+    if (auth.currentUser?.uid === user.uid) {
+      minimumDayPlan = previousPlan;
+      renderMinimumDayPlan();
+    }
+    notifyFirestoreError(err);
+  }
+}
+
+async function cycleMinimumDayPlan() {
+  const user = auth.currentUser;
+  const todayKey = getTodayKey();
+  const energy = minimumDayPlan.dateKey === todayKey ? minimumDayPlan.energy : "";
+  const templates = MINIMUM_DAY_PLAN_TEMPLATES[energy] || [];
+  if (!user || !templates.length) return;
+
+  const currentIndex = Math.max(0, templates.findIndex((template) => template.id === minimumDayPlan.templateId));
+  const nextTemplate = templates[(currentIndex + 1) % templates.length];
+  const previousPlan = minimumDayPlan;
+  const nextPlan = { userId: user.uid, dateKey: todayKey, energy, templateId: nextTemplate.id };
+  minimumDayPlan = nextPlan;
+  renderMinimumDayPlan();
+  try {
+    await fsSetDoc(
+      doc(db, "users", user.uid, "settings", "minimumDayPlan"),
+      { dateKey: todayKey, energy, templateId: nextTemplate.id, updatedAt: serverTimestamp() },
+      "minimumDayPlan",
+      { merge: true }
+    );
+  } catch (err) {
+    if (auth.currentUser?.uid === user.uid) {
+      minimumDayPlan = previousPlan;
+      renderMinimumDayPlan();
+    }
+    notifyFirestoreError(err);
+  }
+}
+
 function updateDashboardFocus() {
   if (!todayFocusActionEl) return;
   const todayKey = getTodayKey();
@@ -1723,6 +2003,9 @@ function updateDashboardFocus() {
   todayFocusActionEl.innerText = focusCopy.action;
   if (todayFocusStateEl) todayFocusStateEl.innerText = focusCopy.state;
   renderWellbeingSuggestionDetails(todayFocusPromptEl, focusCopy);
+  if (welcomeBackThisSession && todayFocusPromptEl) {
+    todayFocusPromptEl.textContent = "Welcome back. No catching up needed—start wherever you are, with one small thing or simply a pause.";
+  }
   const button = todayFocusActionEl.closest(".dashboard-focus-checkin")?.querySelector(".dashboard-focus-button");
   if (button) {
     button.hidden = !focusCopy.type;
@@ -1745,6 +2028,7 @@ function updateDashboardFocus() {
       todayFocusPrioritiesEl.appendChild(item);
     });
   }
+  renderMinimumDayPlan();
 }
 
 function updateWellnessScore() {
