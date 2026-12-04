@@ -1,21 +1,35 @@
 # Release Notes:
 
-- **Clear All Data:** Kept the app blocked during deletion and refined Step 3 so both sentences consistently require typing the exact lowercase **“delete”**.
+**AI loading and offline support**
 
-- **Landing page links:** Replaced remaining arrow glyphs with animated arrows, including on mobile.
+- The dashboard’s loading bar now transitions into AI setup progress, uses the active theme’s colors, and no longer jumps backward between model files. It reaches 100% only when model setup finishes.
 
-- **Spotify playlists:** Prevented the retired default playlist from returning to the custom field. Updated the guide to explain opening the three-dot menu, choosing **Share → Copy link to playlist**, then pasting and saving.
+- On-device AI files refresh every 90 days and are reused from cache between refreshes.
 
-- **Account panel:** Fixed the occasional scroll position when opening it; it now opens at the top.
+- Offline status now depends on verified Firestore connectivity—not browser status, unrelated HTTP 400 errors, or returning to a backgrounded tab. Notices appear once per outage and can appear again after reconnection.
 
-- **Welcome guide:** Refreshed its content and version so existing users see updates, including AI/offline behavior, playlist steps, and Clear All Data.
+- The Account button stays hidden during dashboard loading. Dashboard startup waits until Terms of Service and theme setup are complete.
 
-- **Offline AI:** Added Firestore connection monitoring so connection loss can show the offline notice and badge even when the browser still reports online. ONNX reloads in the background after reconnection and takes over when ready.
+**Accounts and friends**
 
-- **Offline notices:** Suppressed repeated alerts during the same outage; a confirmed reconnection re-arms the notice for a later outage.
+- Usernames retain their capitalization and are case-sensitive; taken-name suggestions use available numbers or allowed symbols.
 
-- **AI loading progress:** Matched the bar’s fill and glow to the selected theme.
+- The verification-email button is hidden during signup and remains available during sign-in.
 
-- **AI model cache:** Downloads a fresh ONNX model cache every 90 days, then reuses that refreshed cache until the next refresh.
+- Friend requests distinguish names such as `Alex` and `alex` and route to the correct account. Pending-request alerts wait until the dashboard appears, and acceptance status no longer briefly reverts.
 
-- **Loading screen:** Hides the Account button while the dashboard is loading.
+- Missing friend metrics show **Not logged** rather than zero.
+
+**Mood tracking and chat**
+
+- Repeated latest-mood check-ins are saved and shown, but aren’t counted again in that GMT day’s totals or calculations. The count resets at the start of a new GMT day.
+
+- Sign-offs after numbered AI responses now appear on a separate line.
+
+**Playlists, layout, and help**
+
+- Custom playlist saves are protected from stale loads reverting the selection. Playlist setup steps are clearer.
+
+- The dashboard uses three columns on larger screens and one column on mobile.
+
+- Clear All Data step 2 no longer says it is final; the FAQ explains the final typed **delete** confirmation and these updated features.
