@@ -165,11 +165,11 @@ const LOCAL_AI_CACHE_REFRESH_INTERVAL_MS = 90 * 24 * 60 * 60 * 1000;
 const LOCAL_AI_CACHE_STATE_STORAGE_KEY = "lumevine.localAiCacheState.v1";
 const AI_LOADING_PROGRESS_START = 45;
 const AI_LOADING_PROGRESS_RANGE = 50;
-const AI_OFFLINE_CHAT_ERROR = "I couldn't sync that just now because your connection dropped. We've switched to Offline AI—the built-in assistant can still help with supported tasks. Your ONNX AI will reload in the background once you're online again. We can keep going with Offline AI in the meantime.";
+const AI_OFFLINE_CHAT_ERROR = "I couldn't sync that just now because Firestore could not reach its server. We've switched to Offline AI—the built-in assistant can still help with supported tasks. Your ONNX AI will reload in the background once Firestore connectivity is restored. We can keep going with Offline AI in the meantime.";
 let localAiPipeline = null;
 let localAiInitializationPromise = null;
 let localAiFallbackNoticePending = false;
-let localAiOfflineMode = typeof navigator !== "undefined" && navigator.onLine === false;
+let localAiOfflineMode = false;
 let localAiInitializationFailed = false;
 let localAiReconnectReloadTimer = null;
 let localAiReconnectReloadPending = false;
@@ -178,17 +178,23 @@ let firestoreConnectivityUserId = "";
 let firestoreConnectivityHasServerSnapshot = false;
 let firestoreConnectivityOffline = false;
 let firestoreConnectivityInitialTimeout = null;
+let firestoreConnectivityProbeTimer = null;
+let firestoreConnectivityProbeGeneration = -1;
+let firestoreConnectivityGeneration = 0;
+let firestoreConnectivityServerSnapshotVersion = 0;
+let firestoreConnectivityPendingError = null;
+const FIRESTORE_CONNECTIVITY_PROBE_RETRY_DELAY_MS = 900;
 const localAiDownloadFiles = new Map();
 let localAiCachedFiles = null;
 let localAiLastProgressMessage = "";
 let localAiLastProgressPercentage = 0;
+let localAiMaximumProgressPercentage = 0;
 
 function updateOfflineAiBadge() {
   const badge = document.getElementById("aiOfflineBadge");
   if (!badge) return;
 
-  const isOfflineAi = localAiOfflineMode
-    || (typeof navigator !== "undefined" && navigator.onLine === false);
+  const isOfflineAi = firestoreConnectivityOffline;
   badge.hidden = !isOfflineAi;
   badge.setAttribute("aria-label", isOfflineAi
     ? "Offline AI is active. The built-in rule-based assistant is being used."
@@ -217,9 +223,118 @@ function stopFirestoreConnectivityMonitor() {
     window.clearTimeout(firestoreConnectivityInitialTimeout);
     firestoreConnectivityInitialTimeout = null;
   }
+  if (firestoreConnectivityProbeTimer) {
+    window.clearTimeout(firestoreConnectivityProbeTimer);
+    firestoreConnectivityProbeTimer = null;
+  }
+  firestoreConnectivityGeneration += 1;
   firestoreConnectivityUserId = "";
   firestoreConnectivityHasServerSnapshot = false;
   firestoreConnectivityOffline = false;
+  firestoreConnectivityServerSnapshotVersion = 0;
+  firestoreConnectivityPendingError = null;
+  resetFirestoreOfflineAlert();
+  updateOfflineAiBadge();
+}
+
+function scheduleFirestoreConnectivityProbe(delay = 0, triggerError = null) {
+  const userId = String(firestoreConnectivityUserId || auth.currentUser?.uid || "").trim();
+  if (!firestoreConnectivityUserId && userId) startFirestoreConnectivityMonitor(userId);
+  if (!userId) return;
+  if (triggerError && !firestoreConnectivityPendingError) {
+    firestoreConnectivityPendingError = triggerError;
+  }
+  if (firestoreConnectivityProbeTimer || firestoreConnectivityProbeGeneration === firestoreConnectivityGeneration) return;
+  const generation = firestoreConnectivityGeneration;
+  firestoreConnectivityProbeTimer = window.setTimeout(() => {
+    firestoreConnectivityProbeTimer = null;
+    void verifyFirestoreConnectivity(userId, generation);
+  }, delay);
+}
+
+async function verifyFirestoreConnectivity(userId, generation) {
+  const isCurrentCheck = () => generation === firestoreConnectivityGeneration
+    && firestoreConnectivityUserId === userId
+    && auth.currentUser?.uid === userId;
+  if (!isCurrentCheck() || firestoreConnectivityProbeGeneration === generation) return;
+
+  firestoreConnectivityProbeGeneration = generation;
+  const startingSnapshotVersion = firestoreConnectivityServerSnapshotVersion;
+  let lastOfflineError = null;
+  try {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (firestoreConnectivityServerSnapshotVersion !== startingSnapshotVersion) return;
+      try {
+        await getDocFromServer(doc(db, "users", userId, "settings", "timeSync"));
+        if (!isCurrentCheck()) return;
+        markFirestoreServerConnected(userId, generation);
+        return;
+      } catch (err) {
+        if (
+          !isCurrentCheck()
+          || firestoreConnectivityServerSnapshotVersion !== startingSnapshotVersion
+        ) return;
+        if (!isFirestoreOfflineError(err)) {
+          structuredLog("info", "firestore.connectivity_probe_non_offline", err?.message || String(err), {
+            code: String(err?.code || "")
+          });
+          markFirestoreServerConnected(userId, generation);
+          return;
+        }
+        lastOfflineError = err;
+        if (attempt === 0) {
+          await new Promise((resolve) => window.setTimeout(resolve, FIRESTORE_CONNECTIVITY_PROBE_RETRY_DELAY_MS));
+        }
+      }
+    }
+
+    if (lastOfflineError && isCurrentCheck()) {
+      firestoreConnectivityPendingError = null;
+      firestoreConnectivityOffline = true;
+      notifyFirestoreError(lastOfflineError, true, { offlineVerified: true });
+    }
+  } finally {
+    if (firestoreConnectivityProbeGeneration === generation) {
+      firestoreConnectivityProbeGeneration = -1;
+    }
+  }
+}
+
+function flushFirestoreConnectivityPendingError() {
+  const pendingError = firestoreConnectivityPendingError;
+  firestoreConnectivityPendingError = null;
+  if (pendingError) {
+    notifyFirestoreError(pendingError, true, { connectivityProbeFailed: true });
+  }
+}
+
+function markFirestoreServerConnected(userId, generation) {
+  if (
+    generation !== firestoreConnectivityGeneration
+    || firestoreConnectivityUserId !== userId
+    || auth.currentUser?.uid !== userId
+  ) return;
+
+  firestoreConnectivityHasServerSnapshot = true;
+  firestoreConnectivityServerSnapshotVersion += 1;
+  if (firestoreConnectivityInitialTimeout) {
+    window.clearTimeout(firestoreConnectivityInitialTimeout);
+    firestoreConnectivityInitialTimeout = null;
+  }
+  if (firestoreConnectivityProbeTimer) {
+    window.clearTimeout(firestoreConnectivityProbeTimer);
+    firestoreConnectivityProbeTimer = null;
+  }
+  const connectionRecovered = firestoreConnectivityOffline;
+  firestoreConnectivityOffline = false;
+  resetFirestoreOfflineAlert();
+  flushFirestoreConnectivityPendingError();
+  if (connectionRecovered || localAiOfflineMode) {
+    localAiOfflineMode = true;
+    localAiInitializationFailed = false;
+    updateOfflineAiBadge();
+    scheduleLocalAiReconnectReload();
+  }
 }
 
 function startFirestoreConnectivityMonitor(userId) {
@@ -228,28 +343,15 @@ function startFirestoreConnectivityMonitor(userId) {
 
   stopFirestoreConnectivityMonitor();
   firestoreConnectivityUserId = targetUid;
+  const generation = firestoreConnectivityGeneration;
   const isCurrentUser = () => auth.currentUser?.uid === targetUid
-    && firestoreConnectivityUserId === targetUid;
-  const reportConnectionLoss = (err) => {
-    if (!isCurrentUser() || firestoreConnectivityOffline) return;
-    firestoreConnectivityOffline = true;
-    notifyFirestoreError(err, true);
-  };
-
-  if (navigator.onLine === false) {
-    reportConnectionLoss({
-      code: "unavailable",
-      message: "The device is offline."
-    });
-  }
+    && firestoreConnectivityUserId === targetUid
+    && generation === firestoreConnectivityGeneration;
 
   firestoreConnectivityInitialTimeout = window.setTimeout(() => {
     firestoreConnectivityInitialTimeout = null;
     if (!isCurrentUser() || firestoreConnectivityHasServerSnapshot) return;
-    reportConnectionLoss({
-      code: "unavailable",
-      message: "Firestore has not connected yet."
-    });
+    scheduleFirestoreConnectivityProbe();
   }, 15000);
 
   firestoreConnectivityUnsubscribe = onSnapshot(
@@ -259,54 +361,21 @@ function startFirestoreConnectivityMonitor(userId) {
       if (!isCurrentUser()) return;
       if (snapshot.metadata.fromCache) {
         if (firestoreConnectivityHasServerSnapshot) {
-          reportConnectionLoss({
-            code: "unavailable",
-            message: "The Firestore connection was lost."
-          });
+          scheduleFirestoreConnectivityProbe();
         }
         return;
       }
 
-      firestoreConnectivityHasServerSnapshot = true;
-      if (firestoreConnectivityInitialTimeout) {
-        window.clearTimeout(firestoreConnectivityInitialTimeout);
-        firestoreConnectivityInitialTimeout = null;
-      }
-      const connectionRecovered = firestoreConnectivityOffline;
-      firestoreConnectivityOffline = false;
-      resetFirestoreOfflineAlert();
-      if (connectionRecovered || localAiOfflineMode) {
-        localAiOfflineMode = true;
-        localAiInitializationFailed = false;
-        updateOfflineAiBadge();
-        scheduleLocalAiReconnectReload();
-      }
+      markFirestoreServerConnected(targetUid, generation);
     },
     (err) => {
       if (isFirestoreOfflineError(err)) {
-        reportConnectionLoss(err);
+        scheduleFirestoreConnectivityProbe();
       } else {
         structuredLog("warn", "firestore.connectivity_monitor", err?.message || String(err));
       }
     }
   );
-}
-
-function waitForLocalAiOrOffline(initializationPromise) {
-  if (typeof window === "undefined" || typeof navigator === "undefined") {
-    return initializationPromise;
-  }
-
-  let handleOffline;
-  const offlinePromise = new Promise((resolve) => {
-    handleOffline = () => resolve(false);
-    window.addEventListener("offline", handleOffline, { once: true });
-    if (navigator.onLine === false) handleOffline();
-  });
-
-  return Promise.race([initializationPromise, offlinePromise]).finally(() => {
-    if (handleOffline) window.removeEventListener("offline", handleOffline);
-  });
 }
 
 function setDashboardAiProgress(message, percentage = null, isComplete = false) {
@@ -324,9 +393,18 @@ function setDashboardAiProgress(message, percentage = null, isComplete = false) 
   heading.textContent = "Getting your on-device AI ready";
   caption.textContent = message;
   const requestedPercentage = Number(percentage);
-  const boundedPercentage = Number.isFinite(requestedPercentage)
+  let boundedPercentage = Number.isFinite(requestedPercentage)
     ? Math.min(100, Math.max(0, Math.round(requestedPercentage)))
     : 0;
+  if (isComplete) {
+    localAiMaximumProgressPercentage = 100;
+  } else {
+    localAiMaximumProgressPercentage = Math.max(
+      localAiMaximumProgressPercentage,
+      Math.min(99, boundedPercentage)
+    );
+    boundedPercentage = localAiMaximumProgressPercentage;
+  }
   const overallPercentage = isComplete
     ? 100
     : Math.round(AI_LOADING_PROGRESS_START + (boundedPercentage * AI_LOADING_PROGRESS_RANGE) / 100);
@@ -555,7 +633,7 @@ function notifyLocalAiFallbackIfNeeded() {
 }
 
 function finishLocalAiReconnectReload() {
-  if (navigator.onLine === false || firestoreConnectivityOffline || !localAiPipeline) return;
+  if (firestoreConnectivityOffline || !localAiPipeline) return;
   const wasReconnectPending = localAiReconnectReloadPending;
   localAiReconnectReloadPending = false;
   localAiOfflineMode = false;
@@ -565,7 +643,7 @@ function finishLocalAiReconnectReload() {
 
 function startLocalAiReconnectReload() {
   localAiReconnectReloadTimer = null;
-  if (navigator.onLine === false || firestoreConnectivityOffline) {
+  if (firestoreConnectivityOffline) {
     localAiReconnectReloadPending = false;
     return;
   }
@@ -574,7 +652,7 @@ function startLocalAiReconnectReload() {
   if (localAiInitializationPromise) {
     const activeInitialization = localAiInitializationPromise;
     void activeInitialization.then(() => {
-      if (navigator.onLine === false) {
+      if (firestoreConnectivityOffline) {
         localAiReconnectReloadPending = false;
       } else if (localAiPipeline) {
         finishLocalAiReconnectReload();
@@ -604,17 +682,14 @@ function scheduleLocalAiReconnectReload() {
 }
 
 function initializeLocalAiModel(options = {}) {
-  if (
-    (typeof navigator !== "undefined" && navigator.onLine === false)
-    || firestoreConnectivityOffline
-  ) {
+  if (firestoreConnectivityOffline) {
     localAiOfflineMode = true;
     updateOfflineAiBadge();
     return Promise.resolve(false);
   }
   if (localAiPipeline) return Promise.resolve(true);
   if (localAiInitializationPromise) {
-    return waitForLocalAiOrOffline(localAiInitializationPromise);
+    return localAiInitializationPromise;
   }
 
   const keepOfflineUntilReady = options.keepOfflineUntilReady === true || localAiReconnectReloadPending;
@@ -622,6 +697,7 @@ function initializeLocalAiModel(options = {}) {
   localAiFallbackNoticePending = false;
   localAiOfflineMode = keepOfflineUntilReady;
   localAiInitializationFailed = false;
+  localAiMaximumProgressPercentage = 0;
   localAiDownloadFiles.clear();
   localAiCachedFiles = null;
   updateOfflineAiBadge();
@@ -664,13 +740,6 @@ function initializeLocalAiModel(options = {}) {
 
       await completeLocalAiCacheRefresh(cachePlan);
 
-      if (navigator.onLine === false) {
-        localAiPipeline = null;
-        localAiOfflineMode = true;
-        updateOfflineAiBadge();
-        return false;
-      }
-
       if (firestoreConnectivityOffline) {
         localAiOfflineMode = true;
         updateOfflineAiBadge();
@@ -698,38 +767,19 @@ function initializeLocalAiModel(options = {}) {
       localAiInitializationPromise = null;
     }
   })();
-  return waitForLocalAiOrOffline(localAiInitializationPromise);
+  return localAiInitializationPromise;
 }
-
-window.addEventListener("offline", () => {
-  if (firestoreConnectivityUserId) firestoreConnectivityOffline = true;
-  activateLocalAiOfflineMode();
-  if (auth.currentUser?.uid) {
-    notifyFirestoreError({
-      code: "unavailable",
-      message: "The device is offline."
-    }, true);
-  }
-});
-
-window.addEventListener("online", () => {
-  localAiOfflineMode = true;
-  localAiPipeline = null;
-  localAiInitializationFailed = false;
-  updateOfflineAiBadge();
-  if (!firestoreConnectivityOffline) scheduleLocalAiReconnectReload();
-});
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
+  if (firestoreConnectivityUserId) scheduleFirestoreConnectivityProbe();
   updateOfflineAiBadge();
   if (localAiInitializationPromise && localAiLastProgressMessage) {
     setDashboardAiProgress(localAiLastProgressMessage, localAiLastProgressPercentage);
   } else if (localAiReconnectReloadPending) {
     scheduleLocalAiReconnectReload();
   } else if (
-    navigator.onLine !== false
-    && !localAiPipeline
+    !localAiPipeline
     && !localAiInitializationFailed
     && !dashboard?.classList.contains("preload-shell")
   ) {
@@ -1463,7 +1513,7 @@ async function generateLocalAiResponse(input, user) {
   if (
     !localAiPipeline
     || localAiOfflineMode
-    || (typeof navigator !== "undefined" && navigator.onLine === false)
+    || firestoreConnectivityOffline
   ) return "";
   try {
     const result = await localAiPipeline(buildLocalAiMessages(input), {
@@ -1473,7 +1523,7 @@ async function generateLocalAiResponse(input, user) {
       top_k: 50,
       repetition_penalty: 1.05
     });
-    if (localAiOfflineMode || (typeof navigator !== "undefined" && navigator.onLine === false)) {
+    if (localAiOfflineMode || firestoreConnectivityOffline) {
       return "";
     }
     const generated = Array.isArray(result)
@@ -2067,10 +2117,10 @@ function buildSleepMoodPatternInsight(maxDays = 30) {
   const daySet = new Set(dayKeys);
 
   const moodBuckets = new Map();
-  moodHistory.forEach((entry, index) => {
-    const key = dateToKey(moodDates[index]);
+  getCountedMoodEntries().forEach((entry) => {
+    const key = dateToKey(entry.time);
     if (!key || !daySet.has(key)) return;
-    const score = moodToScore(entry);
+    const score = moodToScore(entry.mood);
     if (!score) return;
     const bucket = moodBuckets.get(key) || { sum: 0, count: 0 };
     bucket.sum += score;
@@ -4701,6 +4751,10 @@ function formatChatMarkdown(text) {
     } else {
       const spacedLine = line
         .replace(/\s+([1-9][.)])\s+/g, "\n\n$1 ")
+        .replace(
+          /(^|\n)([ \t]*\d+[.)][ \t]+.*?)([ \t]+Hope you enjoyed\b.*)$/i,
+          (match, lineStart, listItem, signOff) => `${lineStart}${listItem}\n\n${signOff.trim()}`
+        )
         .replace(new RegExp(`(^|[.!?]?\\s+)(?:\\*{1,2})?(${statusFieldPattern})(?:\\*{1,2})?\\s*:\\s*`, "gi"), (match, separator, label) => {
           if (!separator) return `${label}: `;
           return `${separator.trimEnd()}\n\n${label}: `;
@@ -5414,7 +5468,11 @@ async function aiChat(){
       const offlineError = isFirestoreOfflineError(quotaResult.error);
       renderChatMessage(
         "ai",
-        offlineError ? AI_OFFLINE_CHAT_ERROR : buildDailyLimitCountdownMessage("Daily AI limit reached for now"),
+        offlineError && firestoreConnectivityOffline
+          ? AI_OFFLINE_CHAT_ERROR
+          : offlineError
+            ? "I couldn't verify your AI limit just now. Please try again shortly."
+            : buildDailyLimitCountdownMessage("Daily AI limit reached for now"),
         false,
         null,
         null
@@ -5461,7 +5519,7 @@ async function aiChat(){
         removeAiTypingMessage(typingRow);
         renderChatMessage(
           "ai",
-          isFirestoreOfflineError()
+          firestoreConnectivityOffline
             ? AI_OFFLINE_CHAT_ERROR
             : "I could not save that response. Please try again.",
           false,
@@ -5492,7 +5550,7 @@ async function aiChat(){
     } catch (err) {
       await rollbackAiQuota(user.uid);
       removeAiTypingMessage(typingRow);
-      const offlineError = isFirestoreOfflineError(err);
+      const offlineError = firestoreConnectivityOffline;
       renderChatMessage(
         "ai",
         offlineError ? AI_OFFLINE_CHAT_ERROR : "I hit a quick issue processing that. Please try once more.",

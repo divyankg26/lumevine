@@ -590,6 +590,7 @@
   }
 
   .dashboard{
+    grid-template-columns:1fr;
     gap:16px;
     padding:16px 12px 170px;
   }

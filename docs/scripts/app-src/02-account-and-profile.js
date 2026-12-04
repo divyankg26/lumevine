@@ -85,6 +85,8 @@ function registerAuthBackoffFailure(scope, identifier) {
 
 function setResendVerificationButtonState() {
   if (!resendVerificationButton) return;
+  resendVerificationButton.style.display = authMode === "signin" ? "block" : "none";
+  if (authMode !== "signin") return;
   if (verificationCooldownRemaining > 0) {
     resendVerificationButton.disabled = true;
     resendVerificationButton.innerText = `Resend Verification (${verificationCooldownRemaining}s)`;
@@ -477,10 +479,10 @@ function openTosModal(userId = "") {
     tosReadCheckbox.closest(".tos-consent")?.classList.remove("needs-attention");
   }
   if (tosAgreeBtn) tosAgreeBtn.disabled = false;
-  // Keep auth modal hidden and reveal the dashboard shell beneath the TOS gate.
+  // Keep the terms gate separate from dashboard loading.
   if (signInModal) signInModal.style.display = "none";
-  revealDashboardForSetupOverlay();
-  setPageTitle("dashboard");
+  if (dashboard) dashboard.style.display = "none";
+  if (accountBtn) accountBtn.style.display = "none";
   tosModal.style.display = "flex";
   ensureAppBackGuardState("tos-gate", true);
 }
@@ -802,22 +804,24 @@ async function finalizePendingEmailSignupProfile(user) {
     throw new Error("Your saved signup details are no longer valid. Please contact support before continuing.");
   }
 
-  const usernameKey = usernameValidation.normalized;
+  const usernameExact = getCaseSensitiveUsernameInputValue(pending.username || "") || usernameValidation.normalized;
   const displayName = normalizeDisplayNameValue(displayValidation.normalized);
-  const existing = await resolveUserDirectoryByUsername(usernameKey, {
+  const existing = await resolveUserDirectoryByUsername(usernameExact, {
     forceRefresh: true,
     preferServer: true
   });
   if (existing?.uid && existing.uid !== activeUser.uid) {
-    throw new Error("That username was claimed while your email was being verified. Please contact support to choose another username.");
+    const suggestions = await getAvailableUsernameSuggestions(usernameExact);
+    throw new Error(`That username was claimed while your email was being verified. ${getUsernameTakenMessage(suggestions)}`);
   }
 
-  await claimUsernameDirectoryEntry(activeUser.uid, usernameKey, email, displayName);
+  await claimUsernameDirectoryEntry(activeUser.uid, usernameExact, email, displayName);
   await updateProfile(activeUser, { displayName });
   const displayNameChangeAppliedAtMs = getServerNowDate().getTime();
   await safeSetDoc(doc(db, "users", activeUser.uid, "settings", "profile"), {
     googleIdentitySetupCompleted: false,
-    username: usernameKey,
+    username: usernameExact,
+    name: usernameExact,
     displayName,
     displayNameDashboardChangedAt: new Date(),
     displayNameDashboardChangedAtMs: displayNameChangeAppliedAtMs,
@@ -825,10 +829,10 @@ async function finalizePendingEmailSignupProfile(user) {
     updatedAt: serverTimestamp()
   }, "profile", { merge: true });
   await upsertUserDirectoryProfile(activeUser, {
-    username: usernameKey,
+    username: usernameExact,
     displayName
   });
-  cacheAccountUsername(activeUser.uid, usernameKey);
+  cacheAccountUsername(activeUser.uid, usernameExact);
   clearPendingEmailSignup(email);
   return true;
 }
@@ -836,7 +840,7 @@ async function finalizePendingEmailSignupProfile(user) {
 async function handleAuth() {
   const username = usernameInput.value.trim();
   const displayNameRaw = String(displayNameInput?.value || "").trim();
-  let usernameKey = normalizeUsernameForLookup(username);
+  let usernameKey = normalizeUsernameForDirectoryKey(username);
   const email = emailInput.value.trim().toLowerCase();
   const password = passwordInput.value.trim();
   const error = document.getElementById("signInError");
@@ -864,10 +868,11 @@ async function handleAuth() {
       showAuthModalError(displayValidation.message, "display_name");
       return;
     }
-    usernameKey = validation.normalized;
+    usernameKey = normalizeUsernameForDirectoryKey(username);
   }
 
   const signupDisplayName = normalizeDisplayNameValue(displayNameRaw);
+  const usernameExact = getCaseSensitiveUsernameInputValue(username);
 
   if (authMode === "signin") {
     const remaining = getAuthBackoffRemainingMs("signin", email);
@@ -887,7 +892,8 @@ async function handleAuth() {
       try {
         const usernameExists = await usernameExistsLiveInFirestore(usernameKey);
         if (usernameExists) {
-          showAuthModalError("This username already exists. Choose a different username.", "username_exists");
+          const suggestions = await getAvailableUsernameSuggestions(usernameExact);
+          showAuthModalError(getUsernameTakenMessage(suggestions), "username_exists");
           return;
         }
       } catch (lookupErr) {
@@ -905,12 +911,13 @@ async function handleAuth() {
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
       const verifyResult = await sendVerificationEmailReliable(userCredential.user);
       savePendingEmailSignup(email, {
-        username: usernameKey,
+        username: usernameExact,
         displayName: signupDisplayName
       });
 
       await signOut(auth);
       authMode = "signin";
+      setResendVerificationButtonState();
       const title = document.getElementById("modalTitle");
       const button = document.getElementById("actionButton");
       const toggleText = document.getElementById("toggleText");
@@ -1762,14 +1769,20 @@ async function claimUsernameWithFallback(options = {}) {
   const safeUserId = String(options.userId || "").trim();
   const safeEmail = String(options.email || "").trim().toLowerCase();
   const safeDisplayName = normalizeDisplayNameValue(options.displayName || "") || "User";
-  const preferredUsername = normalizeUsernameForLookup(options.preferredUsername || "");
+  const preferredUsernameExact = getCaseSensitiveUsernameInputValue(options.preferredUsername || "");
+  const preferredUsername = normalizeUsernameForLookup(preferredUsernameExact);
   const allowSuffixFallback = !!options.allowSuffixFallback;
   if (!safeUserId) throw new Error("INVALID_USERNAME");
 
   const baseUsername = preferredUsername || "user";
-  const candidates = allowSuffixFallback
+  const fallbackCandidates = allowSuffixFallback
     ? buildUsernameClaimCandidateList(baseUsername)
-    : [baseUsername];
+    : [];
+  const candidates = [
+    preferredUsernameExact || baseUsername,
+    ...fallbackCandidates.filter((candidate) => candidate !== baseUsername)
+  ];
+  if (!allowSuffixFallback) candidates.splice(1);
 
   if (allowSuffixFallback) {
     const seen = new Set(candidates);
@@ -1819,7 +1832,7 @@ async function resolveUserDirectoryByUsername(usernameValue, options = {}) {
   const inputValidation = validateSignupUsername(rawInput);
   if (!inputValidation.ok) return null;
   const rawWithoutAt = rawInput.startsWith("@") ? rawInput.slice(1).trim() : rawInput;
-  const usernameKey = inputValidation.normalized;
+  const usernameKey = normalizeUsernameForDirectoryKey(rawInput);
   const forceRefresh = !!options?.forceRefresh;
   const preferServer = !!options?.preferServer;
   if (!usernameKey) return null;
@@ -1991,11 +2004,9 @@ async function resolveUserDirectoryByUsername(usernameValue, options = {}) {
           if (!uid) continue;
 
           const storedUsername = getCaseSensitiveUsernameInputValue(data.username || data.name || "");
-          const storedUsernameValidation = validateSignupUsername(storedUsername);
-          const emailLocalValidation = validateSignupUsername(email.split("@")[0] || "");
           if (
-            storedUsernameValidation.normalized !== usernameKey
-            && emailLocalValidation.normalized !== usernameKey
+            normalizeUsernameForDirectoryKey(storedUsername) !== usernameKey
+            && normalizeUsernameForDirectoryKey(email.split("@")[0] || "") !== usernameKey
           ) continue;
 
           resolved = {
@@ -2023,9 +2034,7 @@ async function resolveUserDirectoryByUsername(usernameValue, options = {}) {
         for (const docSnap of allUsernameSnap.docs) {
           const data = docSnap.data() || {};
           const candidateKeys = [data.username, data.name, docSnap.id]
-            .map((candidate) => validateSignupUsername(candidate || ""))
-            .filter((candidate) => candidate.ok)
-            .map((candidate) => candidate.normalized);
+            .map((candidate) => normalizeUsernameForDirectoryKey(candidate || ""));
           if (!candidateKeys.includes(usernameKey)) continue;
           const candidate = buildResolved(data, usernameKey);
           if (candidate) {
@@ -2066,9 +2075,9 @@ async function resolveUserDirectoryByUsername(usernameValue, options = {}) {
 async function claimUsernameDirectoryEntry(userId, usernameValue, emailValue, displayNameValue) {
   const safeUserId = String(userId || "").trim();
   const usernameValidation = validateSignupUsername(usernameValue);
-  const usernameKey = usernameValidation.normalized;
+  const usernameKey = normalizeUsernameForDirectoryKey(usernameValue);
   const safeEmail = String(emailValue || "").trim().toLowerCase();
-  const safeUsername = usernameKey;
+  const safeUsername = getCaseSensitiveUsernameInputValue(usernameValue) || usernameKey;
   const safeDisplayName = normalizeDisplayNameValue(displayNameValue) || safeUsername;
   if (!safeUserId || !usernameKey || !usernameValidation.ok || !isValidUsernameKey(usernameKey)) {
     throw new Error("INVALID_USERNAME");
@@ -2087,7 +2096,7 @@ async function claimUsernameDirectoryEntry(userId, usernameValue, emailValue, di
       uid: safeUserId,
       email: safeEmail,
       name: safeUsername,
-      username: usernameKey,
+      username: safeUsername,
       displayName: safeDisplayName,
       createdAt: existingData?.createdAt || serverTimestamp(),
       updatedAt: serverTimestamp()
@@ -2098,7 +2107,8 @@ async function claimUsernameDirectoryEntry(userId, usernameValue, emailValue, di
     uid: safeUserId,
     email: safeEmail,
     name: safeUsername,
-    username: usernameKey,
+    username: safeUsername,
+    usernameExact: safeUsername,
     displayName: safeDisplayName
   });
 
@@ -2313,16 +2323,16 @@ function buildFriendMotivationLine(friendProfile, myProfile) {
   const myTasksToday = Number(myMetrics.tasksToday) || 0;
 
   if (friendMood > 0 || myMood > 0) {
-    return `Today, you felt ${myMood > 0 ? getMoodLabelFromScore(myMood) : "nothing logged"}; ${friendName} felt ${friendMood > 0 ? getMoodLabelFromScore(friendMood) : "nothing logged"}.`;
+    return `Today — Mood: You ${myMood > 0 ? getMoodLabelFromScore(myMood) : "not logged"}; ${friendName} ${friendMood > 0 ? getMoodLabelFromScore(friendMood) : "not logged"}.`;
   }
   if (friendSleep > 0 || mySleep > 0) {
-    return `Today, you logged ${mySleep.toFixed(1)} hours of sleep; ${friendName} logged ${friendSleep.toFixed(1)} hours.`;
+    return `Today — Sleep: You ${mySleep > 0 ? `${mySleep.toFixed(1)}h` : "not logged"}; ${friendName} ${friendSleep > 0 ? `${friendSleep.toFixed(1)}h` : "not logged"}.`;
   }
   if (friendWater > 0 || myWater > 0) {
-    return `Today, you drank ${myWater} cups of water; ${friendName} drank ${friendWater} cups.`;
+    return `Today — Water: You ${myWater > 0 ? `${myWater} cups` : "not logged"}; ${friendName} ${friendWater > 0 ? `${friendWater} cups` : "not logged"}.`;
   }
   if (friendTasksToday > 0 || myTasksToday > 0) {
-    return `Today, you completed ${myTasksToday} tasks; ${friendName} completed ${friendTasksToday}.`;
+    return `Today — Tasks: You ${myTasksToday > 0 ? myTasksToday : "not logged"}; ${friendName} ${friendTasksToday > 0 ? friendTasksToday : "not logged"}.`;
   }
   return `No check-ins with ${friendName} yet today.`;
 }
@@ -2380,6 +2390,7 @@ function buildNumericFriendComparisonText({
 
   const formatCount = (value, labels) => {
     const safe = Number(value) || 0;
+    if (safe <= 0) return "Not logged";
     const formattedValue = digits <= 0 ? `${Math.round(safe)}` : safe.toFixed(digits);
     const label = safe === 1 ? labels.one : labels.other;
     return `${formattedValue} ${label}`;
@@ -2518,7 +2529,7 @@ function renderFriendMetricCardInsights() {
       gratitudeFriendInsight.innerText = "No gratitude notes today. Add one only if you want to.";
     } else {
       const friendSummary = gratitudeRows
-        .map((entry) => `${entry.name}: ${entry.count} note${entry.count === 1 ? "" : "s"}`)
+        .map((entry) => `${entry.name}: ${entry.count > 0 ? `${entry.count} note${entry.count === 1 ? "" : "s"}` : "Not logged"}`)
         .join(" · ");
 
       gratitudeFriendInsight.innerText = `Today — You: ${myCount} note${myCount === 1 ? "" : "s"} · ${friendSummary}.`;
@@ -2543,42 +2554,36 @@ function renderFriendMetricCardInsights() {
       const hasLiveWellness = Object.prototype.hasOwnProperty.call(metrics, "wellnessScoreToday");
       const directValue = Number(metrics?.wellnessScoreToday);
       const derivedValue = calculateWellnessScoreFromMetrics(metrics);
-      const effectiveValue = (hasLiveWellness && Number.isFinite(directValue))
+      const effectiveValue = (derivedValue !== null && hasLiveWellness && Number.isFinite(directValue))
         ? directValue
         : derivedValue;
       return {
         name: friendNames[index],
-        hasLiveWellness,
         value: Number.isFinite(effectiveValue)
           ? Math.max(0, Math.min(100, Math.round(effectiveValue)))
           : null
       };
     });
 
-    const availableWellnessFriends = wellnessFriendsWithSync.filter((entry) => Number.isFinite(entry.value));
-    if (!availableWellnessFriends.length) {
-      wellnessFriendInsight.innerText = "Today's wellness scores will appear after your friends open the app.";
+    const myHasLiveWellness = Object.prototype.hasOwnProperty.call(myMetrics, "wellnessScoreToday");
+    const myRawWellness = Number(myMetrics.wellnessScoreToday);
+    const myDerivedWellness = calculateWellnessScoreFromMetrics(myMetrics);
+    const myValue = (myDerivedWellness !== null && myHasLiveWellness && Number.isFinite(myRawWellness))
+      ? Math.max(0, Math.min(100, Math.round(myRawWellness)))
+      : myDerivedWellness;
+
+    if (myValue === null && wellnessFriendsWithSync.every((entry) => entry.value === null)) {
+      wellnessFriendInsight.innerText = `Today — ${wellnessFriendsWithSync.map((entry) => `${entry.name}: Not logged`).join(" · ")}.`;
       return;
     }
 
-    const myHasLiveWellness = Object.prototype.hasOwnProperty.call(myMetrics, "wellnessScoreToday");
-    const myRawWellness = Number(myMetrics.wellnessScoreToday);
-    const myValue = (myHasLiveWellness && Number.isFinite(myRawWellness))
-      ? Math.max(0, Math.min(100, Math.round(myRawWellness)))
-      : calculateWellnessScoreValue();
-
     let comparisonText = buildNumericFriendComparisonText({
-      friends: availableWellnessFriends,
+      friends: wellnessFriendsWithSync,
       myValue,
       unit: { one: "wellness point", other: "wellness points" },
       digits: 0,
       noDataMessage: "There are no wellness check-ins to show yet"
     });
-
-    const pendingSyncCount = wellnessFriendsWithSync.length - availableWellnessFriends.length;
-    if (pendingSyncCount > 0) {
-      comparisonText += ` Waiting for ${pendingSyncCount} friend${pendingSyncCount === 1 ? "" : "s"} to open the app.`;
-    }
 
     wellnessFriendInsight.innerText = comparisonText;
   }
@@ -2654,8 +2659,9 @@ function renderFriendRequests(rows) {
 
     actions.append(acceptBtn, declineBtn);
     row.append(actions);
-    if (friendRequestActionsInFlight.has(row.dataset.requestKey)) {
-      setFriendRequestRowBusy(row, true);
+    const activeAction = friendRequestActionsInFlight.get(row.dataset.requestKey);
+    if (activeAction) {
+      setFriendRequestRowBusy(row, true, activeAction);
     }
     friendRequestsList.appendChild(row);
   });
@@ -2681,13 +2687,19 @@ function renderFriendsInsights(rows, myProfile) {
     const latestMoodMeta = getMoodStateMeta(metrics.moodToday);
     const latestMoodText = escapeHtml(latestMoodMeta.logged ? latestMoodMeta.label : "Not logged");
     const motivation = escapeHtml(buildFriendMotivationLine(profile, myProfile));
+    const tasksToday = Number(metrics.tasksToday) || 0;
+    const waterToday = Number(metrics.waterToday) || 0;
+    const sleepToday = Number(metrics.sleepToday) || 0;
+    const tasksText = tasksToday > 0 ? String(tasksToday) : "Not logged";
+    const waterText = waterToday > 0 ? `${waterToday} cups` : "Not logged";
+    const sleepText = sleepToday > 0 ? `${sleepToday.toFixed(1)}h` : "Not logged";
 
     const row = document.createElement("div");
     row.className = "friend-row";
     row.innerHTML = `
       <strong>${friendName}</strong>
-      <small>Tasks today: ${Number(metrics.tasksToday) || 0} • Water today: ${Number(metrics.waterToday) || 0} cups</small>
-      <small>Sleep today: ${(Number(metrics.sleepToday) || 0).toFixed(1)}h • Mood today: ${latestMoodText}</small>
+      <small>Tasks today: ${tasksText} • Water today: ${waterText}</small>
+      <small>Sleep today: ${sleepText} • Mood today: ${latestMoodText}</small>
       <small>${motivation}</small>
     `;
     friendsInsightsList.appendChild(row);
@@ -2696,7 +2708,12 @@ function renderFriendsInsights(rows, myProfile) {
 
 function renderCurrentFriends(rows) {
   if (!currentFriendsList) return;
-  if (!rows.length) {
+  const allRows = Array.isArray(rows) ? rows : [];
+  currentFriendsRows = allRows;
+  const visibleRows = allRows.filter((entry) => (
+    !friendRequestAcceptingUids.has(String(entry?.friendUid || "").trim())
+  ));
+  if (!visibleRows.length) {
     hasCurrentFriends = false;
     currentFriendsList.innerHTML = `<div class="friend-row"><small>No friends linked yet.</small></div>`;
     return;
@@ -2704,7 +2721,7 @@ function renderCurrentFriends(rows) {
 
   hasCurrentFriends = true;
   currentFriendsList.innerHTML = "";
-  rows.forEach((entry) => {
+  visibleRows.forEach((entry) => {
     const row = document.createElement("div");
     row.className = "friend-row";
     row.dataset.requestKey = `sent:${String(entry?.id || "")}`;
@@ -2715,7 +2732,7 @@ function renderCurrentFriends(rows) {
       name: entry.friendName
     }, "Friend"));
     const friendHandle = escapeHtml(formatUsernameHandle(entry.friendUsername, entry.friendEmail));
-    row.innerHTML = `<strong>${friendDisplayName}</strong><small>${friendHandle}</small><small>Connected friend</small>`;
+    row.innerHTML = `<strong>${friendDisplayName}</strong><small>${friendHandle}</small><small>Connected Friend</small>`;
 
     const actions = document.createElement("div");
     actions.className = "friend-actions";
@@ -3136,7 +3153,7 @@ async function cancelSentFriendRequest(entry) {
   if (!entryId) return;
   const actionKey = `sent:${entryId}:cancel`;
   if (friendRequestActionsInFlight.has(actionKey)) return;
-  friendRequestActionsInFlight.add(actionKey);
+  friendRequestActionsInFlight.set(actionKey, "cancel");
   const requestRow = Array.from(sentRequestsList?.querySelectorAll(".friend-row[data-request-key]") || [])
     .find((row) => row.dataset.requestKey === `sent:${entryId}`);
   requestRow?.remove();
@@ -3485,7 +3502,9 @@ async function upsertUserDirectoryProfile(user, options = {}) {
         .sort((left, right) => String(left.id || "").localeCompare(String(right.id || "")))[0];
       if (firstMatch) {
         const usernameData = firstMatch.data() || {};
-        existingUsernameFromDirectory = getNormalizedUsernameIdentity(usernameData.username || usernameData.name || firstMatch.id, safeEmail);
+        existingUsernameFromDirectory = getCaseSensitiveUsernameInputValue(
+          usernameData.name || usernameData.username || firstMatch.id
+        );
         existingDisplayNameFromDirectory = normalizeDisplayNameValue(usernameData.displayName);
       }
     } catch (_) {
@@ -3521,6 +3540,15 @@ async function upsertUserDirectoryProfile(user, options = {}) {
     || googleNameSeed
     || (!isGoogleAccount ? getEmailLocalIdentity(safeEmail) : "")
     || "user";
+  const safeUsernameDisplay = [
+    options?.username,
+    existingProfileData.username,
+    existingProfileData.name,
+    existingUsernameFromDirectory
+  ].map(getCaseSensitiveUsernameInputValue).find((candidate) => (
+    validateSignupUsername(candidate).ok
+    && getNormalizedUsernameIdentity(candidate, safeEmail) === safeUsername
+  )) || safeUsername;
   const legacyDotMigration = optionUsernameHadDot || existingProfileUsernameHadDot || existingDirectoryUsernameHadDot;
 
   const safeDisplayName = normalizeDisplayNameValue(options?.displayName)
@@ -3532,8 +3560,8 @@ async function upsertUserDirectoryProfile(user, options = {}) {
   const profilePayload = {
     uid: user.uid,
     email: safeEmail,
-    name: safeUsername,
-    username: safeUsername,
+    name: safeUsernameDisplay,
+    username: safeUsernameDisplay,
     displayName: safeDisplayName,
     updatedAt: serverTimestamp()
   };
@@ -3558,7 +3586,7 @@ async function upsertUserDirectoryProfile(user, options = {}) {
       userId: user.uid,
       email: safeEmail,
       displayName: safeDisplayName,
-      preferredUsername: safeUsername,
+      preferredUsername: safeUsernameDisplay,
       allowSuffixFallback: (isGoogleAccount && !!googleNameSeed) || legacyDotMigration
     });
 
@@ -3822,9 +3850,33 @@ async function loadFriendRequests(userId, showLoginAlert = false) {
     }
 
     renderFriendRequests(rows);
+    if (!rows.length && pendingFriendRequestLoginAlertUserId === userId) {
+      pendingFriendRequestLoginAlertUserId = "";
+    }
     if (rows.length && showLoginAlert && !friendRequestLoginAlertShown) {
+      const dashboardReady = dashboard
+        && dashboard.style.display !== "none"
+        && !dashboard.classList.contains("preload-shell");
+      if (!dashboardReady) {
+        pendingFriendRequestLoginAlertUserId = userId;
+        return;
+      }
+      pendingFriendRequestLoginAlertUserId = "";
       friendRequestLoginAlertShown = true;
-      await appAlert(`You have ${rows.length} pending friend request${rows.length === 1 ? "" : "s"}. Open Account → Friend Requests to accept or decline.`, { title: "Friend requests" });
+      await appAlert("", {
+        title: "Friend requests",
+        eyebrow: "NEW ACTIVITY",
+        sections: [
+          {
+            label: `${rows.length} pending friend request${rows.length === 1 ? "" : "s"}`,
+            text: "Waiting for your response."
+          },
+          {
+            label: "Review them",
+            text: "Open Account > Friends > Friend Requests to accept or decline."
+          }
+        ]
+      });
     }
   } catch (err) {
     notifyFirestoreError(err);
@@ -4363,7 +4415,7 @@ async function submitAddFriendRequest() {
 
   const targetUsernameInput = String(addFriendEmailInput?.value || "").trim();
   const targetUsernameValidation = validateSignupUsername(targetUsernameInput);
-  const targetUsernameKey = targetUsernameValidation.normalized;
+  const targetUsernameKey = normalizeUsernameForDirectoryKey(targetUsernameInput);
   const senderEmail = String(user.email || "").trim().toLowerCase();
   if (!targetUsernameInput) {
     setAddFriendError("Friend username is required.");
@@ -4376,8 +4428,8 @@ async function submitAddFriendRequest() {
 
   const knownOwnUsernames = [
     readCachedAccountUsername(user.uid),
-    normalizeUsernameForLookup(accountName?.innerText || ""),
-    normalizeUsernameForLookup(user.displayName || "")
+    normalizeUsernameForDirectoryKey(accountName?.innerText || ""),
+    normalizeUsernameForDirectoryKey(user.displayName || "")
   ].filter(Boolean);
   if (knownOwnUsernames.includes(targetUsernameKey)) {
     setAddFriendError("You cannot send a friend request to yourself.");
@@ -4405,7 +4457,8 @@ async function submitAddFriendRequest() {
     if (targetDirectory) {
       targetUid = String(targetDirectory.uid || "").trim();
       targetEmail = String(targetDirectory.email || "").trim().toLowerCase();
-      targetUsername = getNormalizedUsernameIdentity(targetDirectory.username || targetDirectory.name || targetUsernameKey, targetEmail)
+      targetUsername = targetDirectory.usernameExact
+        || getCaseSensitiveUsernameInputValue(targetDirectory.username || targetDirectory.name || targetUsernameKey)
         || targetUsernameKey;
       targetDisplayName = normalizeDisplayNameValue(targetDirectory.displayName)
         || normalizeDisplayNameValue(targetDirectory.name)

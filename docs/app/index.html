@@ -27,8 +27,8 @@
   }());
 </script>
 
-<link rel="stylesheet" href="../styles/base.css?v=20261203-1">
-<link rel="stylesheet" href="../styles/layout.css?v=20261203-2">
+<link rel="stylesheet" href="../styles/base.css?v=20261204-1">
+<link rel="stylesheet" href="../styles/layout.css?v=20261204-2">
 <link rel="stylesheet" href="../styles/components.css?v=20261202-1">
 <link rel="stylesheet" href="../styles/responsive.css?v=20261202-1">
 </head>
@@ -481,13 +481,13 @@
 <div id="spotifyPlaylistModal" class="spotify-playlist-modal" aria-hidden="true" onclick="closeSpotifyPlaylistModal(event)">
   <div class="import-transfer-card spotify-playlist-card" role="dialog" aria-modal="true" aria-labelledby="spotifyPlaylistTitle" onclick="event.stopPropagation()">
     <h3 id="spotifyPlaylistTitle">Use your Spotify playlist</h3>
-    <p class="import-transfer-note">Paste a playlist link, Spotify URI, or playlist ID. The playlist must be public to play here.</p>
+    <p class="import-transfer-note">Paste a Spotify playlist link, URI, or playlist ID.</p>
     <ol class="spotify-playlist-steps">
-      <li>Open the playlist in Spotify, then click or tap the three dots (<strong>⋯</strong>) beside its title.</li>
-      <li>Choose <strong>Share</strong>, then <strong>Copy link to playlist</strong>.</li>
-      <li>Paste the copied link below and select <strong>Save playlist</strong>.</li>
+      <li><strong>Open the playlist menu</strong><span>Open your playlist in Spotify, then select the three dots (<b>⋯</b>) beside its title.</span></li>
+      <li><strong>Copy the playlist link</strong><span>Choose <b>Share</b>, then <b>Copy link to playlist</b>.</span></li>
+      <li><strong>Save it here</strong><span>Paste the copied link below, then select <b>Save playlist</b>.</span></li>
     </ol>
-    <p class="import-transfer-note">The playlist must be public to play here. If needed, use the three-dot menu and choose <strong>Make public</strong> (if shown).</p>
+    <p class="import-transfer-note spotify-playlist-public-note"><strong>One last check</strong><span>The playlist must be public to play here. If needed, use the three-dot menu and choose <b>Make public</b> (if shown).</span></p>
     <label class="spotify-playlist-label" for="spotifyPlaylistInput">Playlist link or code</label>
     <input id="spotifyPlaylistInput" type="text" inputmode="url" autocomplete="off" placeholder="https://open.spotify.com/playlist/…">
     <p id="spotifyPlaylistError" class="import-transfer-error" role="alert" hidden></p>
@@ -680,7 +680,6 @@
 <option value="🤩 Excited">Excited</option>
 </select>
 <button id="moodSaveBtn" onclick="saveMood()">Save</button>
-<p id="moodDuplicateNotice" class="soft-note mood-duplicate-notice" role="status" aria-live="polite" hidden></p>
 <p id="moodLimitError" class="limit-note"></p>
 <p id="moodResetCountdown" class="reset-hint reset-countdown-alert"></p>
 <p id="moodFriendInsight" class="friend-card-note">Optional shared mood reflections can appear here if you choose to connect with a friend.</p>
@@ -962,6 +961,6 @@
     if (terms && legalTerms) legalTerms.innerHTML = terms.innerHTML;
   })();
 </script>
-<script src="../scripts/app.js?v=20261203-6"></script>
+<script src="../scripts/app.js?v=20261204-9"></script>
 </body>
 </html>

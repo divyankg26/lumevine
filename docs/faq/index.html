@@ -857,6 +857,18 @@
       </details>
 
       <details class="faq-item">
+        <summary>What happens if I log the same mood more than once?</summary>
+        <div class="answer">
+          <p>
+            Every mood check-in is saved and remains visible in your history.
+            If it repeats your latest mood check-in for the same day (00:00
+            through 23:59 GMT), it is not counted again in mood totals or
+            calculations. A new GMT day starts a fresh count.
+          </p>
+        </div>
+      </details>
+
+      <details class="faq-item">
         <summary>What happens if I miss a day of tracking?</summary>
         <div class="answer">
           <p>
@@ -1541,6 +1553,17 @@
       </details>
 
       <details class="faq-item">
+        <summary>Why does a friend's card say “Not logged” instead of showing zero?</summary>
+        <div class="answer">
+          <p>
+            “Not logged” means there is no entry available for that tracker
+            and day. It is different from a recorded value of zero, so it
+            should not be read as your friend having logged zero.
+          </p>
+        </div>
+      </details>
+
+      <details class="faq-item">
         <summary>What happens when I accept a friend request?</summary>
         <div class="answer">
           <p>
@@ -1720,7 +1743,7 @@
           <div class="steps">
             <ol>
               <li>Export anything you want to keep before clearing.</li>
-              <li>Read both confirmation prompts; the action cannot be undone.</li>
+              <li>Review the first two confirmation screens, then type <strong>delete</strong> in lowercase at the final prompt. The action cannot be undone.</li>
               <li>Your account remains signed in after the app data is removed.</li>
             </ol>
           </div>
@@ -1939,6 +1962,23 @@
       </details>
 
       <details class="faq-item">
+        <summary>How does Lumevine know when I'm offline?</summary>
+        <div class="answer">
+          <p>
+            The offline status is based on the app's connection to Firestore,
+            where account data is stored, rather than every browser network
+            warning. A temporary tab suspension or an unrelated failed browser
+            request does not by itself mean your Lumevine data is offline.
+          </p>
+          <p>
+            If the app cannot confirm its Firestore connection, wait for the
+            connection to recover and check the status again before retrying
+            an important change.
+          </p>
+        </div>
+      </details>
+
+      <details class="faq-item">
         <summary>My data disappeared after I signed in again. Has it been deleted?</summary>
         <div class="answer">
           <p>
@@ -2142,6 +2182,20 @@
           <p>
             If the list reverts or items disappear, report the affected
             items and the steps that led to the problem.
+          </p>
+        </div>
+      </details>
+
+      <details class="faq-item">
+        <summary>How do I use and save my own Spotify playlist?</summary>
+        <div class="answer">
+          <p>
+            In <strong>Music for a Moment</strong>, select
+            <strong>Use your playlist</strong>, paste a Spotify playlist link,
+            URI, or playlist ID, then choose <strong>Save playlist</strong>.
+            The playlist must be public to play here. Your selection is saved
+            to your account; choose <strong>Reset to default</strong> to return
+            to Lumevine's playlist.
           </p>
         </div>
       </details>

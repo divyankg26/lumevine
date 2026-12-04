@@ -14,10 +14,14 @@ async function respondToFriendRequest(requestEntry, action) {
   if (!user?.uid || !fromUid) return false;
   const actionKey = `${source}:${requestId}`;
   if (friendRequestActionsInFlight.has(actionKey)) return false;
-  friendRequestActionsInFlight.add(actionKey);
+  const accepted = action === "accept";
+  friendRequestActionsInFlight.set(actionKey, action);
+  if (accepted) {
+    friendRequestAcceptingUids.add(fromUid);
+    renderCurrentFriends(currentFriendsRows);
+  }
   const requestRow = Array.from(friendRequestsList?.querySelectorAll(".friend-row[data-request-key]") || [])
     .find((row) => row.dataset.requestKey === `${source}:${requestId}`);
-  const accepted = action === "accept";
   setFriendRequestRowBusy(requestRow, true, accepted ? "accept" : "decline");
   try {
     const requestRef = source === "queue"
@@ -277,6 +281,12 @@ async function respondToFriendRequest(requestEntry, action) {
     return false;
   } finally {
     friendRequestActionsInFlight.delete(actionKey);
+    if (accepted) {
+      friendRequestAcceptingUids.delete(fromUid);
+      if (auth.currentUser?.uid === user.uid) {
+        renderCurrentFriends(currentFriendsRows);
+      }
+    }
     const currentRequestRow = Array.from(friendRequestsList?.querySelectorAll(".friend-row[data-request-key]") || [])
       .find((row) => row.dataset.requestKey === `${source}:${requestId}`);
     setFriendRequestRowBusy(currentRequestRow || requestRow, false);
@@ -1071,7 +1081,7 @@ let weeklyTargets = {
 };
 const userTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "local";
 const FIRESTORE_CRASH_MESSAGE = "Something went wrong. Please try again later.";
-const FIRESTORE_OFFLINE_MESSAGE = "Your connection seems unavailable, so this action couldn't sync. We've switched to Offline AI—the built-in assistant can still help with supported tasks. Your ONNX AI will reload in the background once you're online again. You can keep going with Offline AI in the meantime.";
+const FIRESTORE_OFFLINE_MESSAGE = "Firestore could not reach its server, so this action couldn't sync. We've switched to Offline AI—the built-in assistant can still help with supported tasks. Your ONNX AI will reload in the background once Firestore connectivity is restored. You can keep going with Offline AI in the meantime.";
 const AI_DAILY_LIMIT = 20;
 const AI_MAX_MESSAGE_LENGTH = 1200;
 const MOOD_DAILY_LIMIT = 20;
@@ -1149,6 +1159,9 @@ let addFriendSubmitting = false;
 let importBackoffCooldownEmail = "";
 let importBackoffCooldownIntervalId = null;
 let friendRequestLoginAlertShown = false;
+let pendingFriendRequestLoginAlertUserId = "";
+const friendRequestAcceptingUids = new Set();
+let currentFriendsRows = [];
 let friendInsightProfiles = [];
 let hasCurrentFriends = false;
 let lastFriendQueueProfileSyncAt = 0;
@@ -1732,11 +1745,12 @@ function updateClearDataButtonState() {
 function isFirestoreOfflineError(err) {
   const code = String(err?.code || "").toLowerCase();
   const message = String(err?.message || err || "").toLowerCase();
-  const details = `${code} ${message}`;
-  return (typeof navigator !== "undefined" && navigator.onLine === false)
-    || code.includes("unavailable")
-    || code.includes("deadline-exceeded")
-    || /offline|network|failed to fetch|connection (?:dropped|lost|unavailable)/.test(details);
+  const status = Number(err?.status || err?.statusCode || err?.customData?.httpStatus);
+  if (status === 400 || /\b(?:http(?: status)?[: ]*)?400\b/.test(message)) return false;
+  return code === "unavailable"
+    || code.endsWith("/unavailable")
+    || code === "deadline-exceeded"
+    || code.endsWith("/deadline-exceeded");
 }
 
 function resetFirestoreOfflineAlert() {
@@ -1752,7 +1766,12 @@ function notifyFirestoreError(err, alreadyLogged = false, options = {}) {
     // Ignore post-signout auth races that surface as permission-denied.
     return;
   }
-  const isOfflineError = isFirestoreOfflineError(err);
+  const looksOffline = isFirestoreOfflineError(err);
+  if (looksOffline && !options.offlineVerified && !options.connectivityProbeFailed) {
+    if (!firestoreConnectivityOffline) scheduleFirestoreConnectivityProbe(0, err);
+    return;
+  }
+  const isOfflineError = looksOffline && options.offlineVerified === true;
   if (isOfflineError) activateLocalAiOfflineMode();
   if (isOfflineError && options.suppressOfflineAlert) return;
   if (isOfflineError && firestoreOfflineAlertShown) return;
@@ -1763,7 +1782,7 @@ function notifyFirestoreError(err, alreadyLogged = false, options = {}) {
       firestoreOfflineAlertNeedsRecovery = true;
     }
     const title = isOfflineError
-      ? navigator.onLine === false ? "You're offline" : "Connection unavailable"
+      ? "Connection unavailable"
       : "Something went wrong";
     void appAlert(
       isOfflineError ? FIRESTORE_OFFLINE_MESSAGE : FIRESTORE_CRASH_MESSAGE,
@@ -1927,7 +1946,7 @@ function countTodayFromDates(dateValues) {
 }
 
 function getMoodDailyCount() {
-  const logsCount = countTodayFromDates(moodDates);
+  const logsCount = countMoodEntriesForDate(getTodayKey());
   return Math.max(logsCount, moodDailyUsageCount);
 }
 
@@ -2162,10 +2181,10 @@ function buildMoodAverageByDayMap(dayKeys = null) {
     : (Array.isArray(dayKeys) ? new Set(dayKeys) : null);
 
   const buckets = new Map();
-  moodHistory.forEach((entry, index) => {
-    const key = dateToKey(moodDates[index]);
+  getCountedMoodEntries().forEach((entry) => {
+    const key = dateToKey(entry.time);
     if (!key || (daySet && !daySet.has(key))) return;
-    const score = moodToScore(entry);
+    const score = moodToScore(entry.mood);
     if (!score) return;
     const bucket = buckets.get(key) || { sum: 0, count: 0 };
     bucket.sum += score;

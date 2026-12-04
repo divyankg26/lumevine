@@ -1567,7 +1567,7 @@ function getWellnessReflectionLogSignature(todayKey, moodToday, waterToday, slee
   return JSON.stringify({
     todayKey,
     moodToday,
-    moodLogs: countToday(moodDates),
+    moodLogs: countMoodEntriesForDate(todayKey),
     waterToday,
     waterLogs: countToday(waterDates),
     sleepToday,

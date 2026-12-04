@@ -1158,14 +1158,6 @@ function showThemeToast(message) {
   uxToast.style.setProperty("display", "flex", "important");
 }
 
-function revealDashboardForSetupOverlay() {
-  if (!dashboard) return;
-  dashboard.classList.add("preload-shell");
-  dashboard.style.display = "grid";
-  setInitialLoadingStates();
-  updateClearDataButtonState();
-}
-
 function canPreviewInitialThemeOnDesktop() {
   if (IS_MOBILE_DEVICE) return false;
   return !!window.matchMedia?.("(hover: hover) and (pointer: fine)")?.matches;
@@ -1250,7 +1242,8 @@ function openThemeSetupModal(userId = "") {
   if (!themeSetupModal) return Promise.resolve(false);
   if (themeSetupPromise) return themeSetupPromise;
   themeSetupUserId = String(userId || auth.currentUser?.uid || "").trim();
-  revealDashboardForSetupOverlay();
+  if (dashboard) dashboard.style.display = "none";
+  if (accountBtn) accountBtn.style.display = "none";
   themeSetupModal.style.display = "flex";
   ensureAppBackGuardState("theme-setup", true);
   themeSetupPromise = new Promise((resolve) => {
@@ -2053,9 +2046,12 @@ async function loadAccountIdentityFromProfile(user) {
       if (profileDisplayRaw && !validateSignupDisplayName(profileDisplayRaw).ok) {
         hasLegacyInvalidDisplayName = true;
       }
-      const profileUsernameValue = normalizeResolvedUsername(profileData.username || profileData.name || "");
+      const profileUsernameRaw = getCaseSensitiveUsernameInputValue(profileData.username || profileData.name || "");
+      const profileUsernameValue = normalizeResolvedUsername(profileUsernameRaw);
       if (profileUsernameValue) {
-        usernameValue = profileUsernameValue;
+        usernameValue = validateSignupUsername(profileUsernameRaw).ok
+          ? profileUsernameRaw
+          : profileUsernameValue;
         usernameResolvedFromProfile = true;
       }
       displayNameValue = normalizeDisplayNameValue(profileData.displayName)
@@ -2079,7 +2075,14 @@ async function loadAccountIdentityFromProfile(user) {
     }) || ownedUsernameDocs.find((docSnap) => !!normalizeResolvedUsername(docSnap?.id || ""));
     let canonicalUsername = profileUsername || normalizeResolvedUsername(canonicalDoc?.id || "");
     if (canonicalUsername) {
-      usernameValue = canonicalUsername;
+      const canonicalData = canonicalDoc?.data?.() || {};
+      const canonicalUsernameRaw = getCaseSensitiveUsernameInputValue(
+        canonicalData.name || canonicalData.username || canonicalDoc?.id || ""
+      );
+      usernameValue = validateSignupUsername(canonicalUsernameRaw).ok
+        && normalizeResolvedUsername(canonicalUsernameRaw) === canonicalUsername
+        ? canonicalUsernameRaw
+        : canonicalUsername;
       usernameResolvedFromProfile = true;
     }
     const canonicalData = canonicalDoc?.data?.() || {};
@@ -2122,8 +2125,8 @@ async function loadAccountIdentityFromProfile(user) {
         await claimUsernameDirectoryEntry(activeUid, usernameToRestore, safeEmail, displayNameValue);
         canonicalUsername = normalizeResolvedUsername(usernameToRestore);
         const repairedProfile = {
-          username: canonicalUsername,
-          name: canonicalUsername,
+          username: usernameToRestore,
+          name: usernameToRestore,
           updatedAt: serverTimestamp()
         };
         await setDoc(doc(db, "users", activeUid, "settings", "profile"), repairedProfile, { merge: true });
@@ -2137,7 +2140,13 @@ async function loadAccountIdentityFromProfile(user) {
     }
 
     if (canonicalUsername) {
-      usernameValue = canonicalUsername;
+      const canonicalUsernameRaw = usernameToRestore || getCaseSensitiveUsernameInputValue(
+        canonicalData.name || canonicalData.username || canonicalDoc?.id || ""
+      );
+      usernameValue = validateSignupUsername(canonicalUsernameRaw).ok
+        && normalizeResolvedUsername(canonicalUsernameRaw) === canonicalUsername
+        ? canonicalUsernameRaw
+        : canonicalUsername;
     }
   } catch (err) {
     structuredLog('warn', 'profile.identity.sync', err?.message || String(err), { userId: activeUid });
@@ -2484,7 +2493,7 @@ async function clearAllAccountData() {
       variant: "destructive",
       sections: [
         {
-          label: "This is the final step.",
+          label: "One more confirmation.",
           text: "Your app data and social links will be permanently deleted and cannot be restored."
         },
         {
@@ -2547,7 +2556,7 @@ async function clearAllAccountData() {
       structuredLog('warn', 'clearAll.reminders.read', err?.message || String(err), { uid: user?.uid });
       remindersTodayCount = 0;
     }
-    const moodTodayCount = countTodayFromDates(moodDates);
+    const moodTodayCount = countMoodEntriesForDate(todayKey);
     const taskTodayCount = taskEntries.reduce((total, entry) => (dateToKey(entry.time) === todayKey ? total + 1 : total), 0);
     const sleepTodayCount = countTodayFromDates(sleepDates);
     const waterTodayCount = countTodayFromDates(waterDates);
@@ -2931,13 +2940,9 @@ try {
           authenticatedShellReadyAtMs = 0;
         }
         if (tosPendingUserId) {
-          // During TOS-gate race conditions, keep auth modal hidden and preserve dashboard shell.
+          // Keep the terms gate visible without starting dashboard loading.
           if (signInModal) signInModal.style.display = "none";
-          if (dashboard) {
-            dashboard.classList.add("preload-shell");
-            dashboard.style.display = "grid";
-          }
-          setPageTitle("dashboard");
+          if (dashboard) dashboard.style.display = "none";
           return;
         }
         // Only close TOS modal if it's not in a pending acceptance state
@@ -2981,6 +2986,7 @@ try {
         closeGoogleIdentitySetupModal();
         googleIdentitySetupFinalizingUserId = "";
         friendRequestLoginAlertShown = false;
+        pendingFriendRequestLoginAlertUserId = "";
         clearPendingRequestLoginAlertFlag();
         updateAccountPanel(null);
         signInModal.style.display = "flex";
@@ -3326,7 +3332,18 @@ function validateEmailFormat(emailValue) {
 
 function isValidUsernameKey(usernameKey) {
   const value = String(usernameKey || "").trim();
-  return /^[a-z0-9_-]{1,20}$/.test(value);
+  return /^[A-Za-z0-9_-]{1,20}$/.test(value);
+}
+
+function normalizeUsernameForDirectoryKey(usernameValue) {
+  const raw = String(usernameValue || "").trim();
+  if (!raw) return "";
+  const withoutAt = raw.startsWith("@") ? raw.slice(1) : raw;
+  return withoutAt
+    .replace(/\s+/g, "")
+    .replace(/\./g, "")
+    .replace(/[^A-Za-z0-9_-]/g, "")
+    .slice(0, 20);
 }
 
 async function getDocWithFreshFallback(ref) {
@@ -3355,19 +3372,38 @@ async function getDocsWithFreshFallback(q) {
   }
 }
 
-async function usernameExistsLiveInFirestore(usernameKey) {
-  if (!usernameKey) return false;
-  const normalized = normalizeUsernameForLookup(usernameKey);
-  if (!normalized) return false;
-  try {
-    const resolved = await resolveUserDirectoryByUsername(normalized, {
-      forceRefresh: true,
-      preferServer: true
-    });
-    return !!resolved;
-  } catch (err) {
-    throw err;
+async function usernameExistsLiveInFirestore(usernameValue) {
+  const usernameKey = normalizeUsernameForDirectoryKey(usernameValue);
+  if (!usernameKey || !isValidUsernameKey(usernameKey)) return false;
+  const snapshot = await getDocWithFreshFallback(doc(db, "usernameDirectory", usernameKey));
+  return snapshot.exists();
+}
+
+async function getAvailableUsernameSuggestions(usernameValue, limit = 3) {
+  const usernameKey = normalizeUsernameForDirectoryKey(usernameValue);
+  if (!usernameKey) return [];
+
+  const candidates = [];
+  for (let number = 1; number <= 10; number += 1) {
+    for (const suffix of [String(number), `_${number}`, `-${number}`]) {
+      const base = usernameKey.slice(0, 20 - suffix.length);
+      const candidate = `${base}${suffix}`;
+      if (candidate !== usernameKey && !candidates.includes(candidate)) candidates.push(candidate);
+    }
   }
+
+  const availability = await Promise.all(candidates.map(async (candidate) => ({
+    candidate,
+    available: !(await usernameExistsLiveInFirestore(candidate))
+  })));
+  return availability.filter((entry) => entry.available).slice(0, limit).map((entry) => entry.candidate);
+}
+
+function getUsernameTakenMessage(suggestions) {
+  const available = Array.isArray(suggestions) ? suggestions : [];
+  return available.length
+    ? `This username is taken. Available options: ${available.join(", ")}.`
+    : "This username is taken. Try adding a number, underscore, or dash.";
 }
 
 function scheduleLiveUsernameAvailabilityCheck() {
@@ -3387,7 +3423,7 @@ function scheduleLiveUsernameAvailabilityCheck() {
       }
       return;
     }
-    const usernameKey = validation.normalized;
+    const usernameKey = normalizeUsernameForDirectoryKey(usernameInput?.value || "");
     if (!usernameKey) return;
 
     if (canOverrideAuthUsernameMessage()) {
@@ -3399,8 +3435,10 @@ function scheduleLiveUsernameAvailabilityCheck() {
       if (localSeq !== usernameLiveCheckSequence || authMode !== "signup") return;
 
       if (exists) {
+        const suggestions = await getAvailableUsernameSuggestions(usernameKey);
+        if (localSeq !== usernameLiveCheckSequence || authMode !== "signup") return;
         if (canOverrideAuthUsernameMessage()) {
-          showAuthModalError("This username already exists. Choose a different username.", "username_exists");
+          showAuthModalError(getUsernameTakenMessage(suggestions), "username_exists");
         }
       } else if (canOverrideAuthUsernameMessage()) {
         showAuthModalError("Username is available.", "username_available", "#7CFFB2");
@@ -3643,7 +3681,7 @@ function scheduleGoogleIdentityUsernameAvailabilityCheck() {
       return;
     }
 
-    const usernameKey = validation.normalized;
+    const usernameKey = normalizeUsernameForDirectoryKey(googleIdentityUsernameInput?.value || "");
     if (!usernameKey) return;
     showGoogleIdentityError("Checking username...", "#9fd0ff");
 
@@ -3668,7 +3706,9 @@ function scheduleGoogleIdentityUsernameAvailabilityCheck() {
         return;
       }
 
-      showGoogleIdentityError("Username is taken.");
+      const suggestions = await getAvailableUsernameSuggestions(usernameKey);
+      if (localSeq !== googleIdentityUsernameLiveCheckSequence || !googleIdentitySetupInProgress) return;
+      showGoogleIdentityError(getUsernameTakenMessage(suggestions));
     } catch (err) {
       if (localSeq !== googleIdentityUsernameLiveCheckSequence || !googleIdentitySetupInProgress) return;
       showGoogleIdentityError(err?.message || "Could not verify username right now.");
@@ -3869,16 +3909,9 @@ async function initializeAuthenticatedSessionCore(user) {
   }
   startFirestoreConnectivityMonitor(sessionUserId);
   lastAuthenticatedUserId = sessionUserId;
-  burnoutRadarDataReady = false;
-  burnoutRadarCalculatedDateKey = "";
-  burnoutRadarWarningActive = false;
-  updateBurnoutRadarUI();
   clearAuthProgressMessage();
 
   if (signInModal) signInModal.style.display = "none";
-  dashboard.classList.add("preload-shell");
-  dashboard.style.display = "grid";
-  accountBtn.style.display = "none";
 
   const tosAccepted = await ensureTosAccepted(sessionUserId);
   const activeUserAfterTos = auth.currentUser;
@@ -3887,9 +3920,16 @@ async function initializeAuthenticatedSessionCore(user) {
   }
 
   await ensureThemeSelection(sessionUserId).catch((err) => structuredLog('warn', 'theme.setup', err?.message || String(err)));
+  const activeUserAfterSetup = auth.currentUser;
+  if (!activeUserAfterSetup?.uid || activeUserAfterSetup.uid !== sessionUserId) return;
 
+  burnoutRadarDataReady = false;
+  burnoutRadarCalculatedDateKey = "";
+  burnoutRadarWarningActive = false;
+  updateBurnoutRadarUI();
   dashboard.classList.add("preload-shell");
   dashboard.style.display = "grid";
+  accountBtn.style.display = "none";
   setPageTitle("dashboard");
   accountBtn.style.display = "block";
   authenticatedShellReadyAtMs = Date.now();
@@ -3988,6 +4028,7 @@ async function initializeAuthenticatedSessionCore(user) {
   });
   const shouldShowPendingRequestLoginAlert = consumePendingRequestLoginAlertFlag();
   friendRequestLoginAlertShown = false;
+  pendingFriendRequestLoginAlertUserId = "";
   loadFriendRequests(user.uid, shouldShowPendingRequestLoginAlert);
   loadSentFriendRequests(user.uid);
   showPendingImportSecurityWarnings(user.uid);
@@ -4013,6 +4054,19 @@ async function initializeAuthenticatedSessionCore(user) {
     await initializeLocalAiModel();
     if (auth.currentUser?.uid !== user.uid) return;
     dashboard.classList.remove("preload-shell");
+    if (pendingFriendRequestLoginAlertUserId === user.uid) {
+      pendingFriendRequestLoginAlertUserId = "";
+      requestAnimationFrame(() => {
+        const activeUser = auth.currentUser;
+        if (
+          activeUser?.uid === user.uid
+          && dashboard.style.display !== "none"
+          && !dashboard.classList.contains("preload-shell")
+        ) {
+          void loadFriendRequests(user.uid, true);
+        }
+      });
+    }
     notifyLocalAiFallbackIfNeeded();
     scrollChatToLatest();
     updateCrashPreventionUI();
@@ -4060,6 +4114,7 @@ async function submitGoogleIdentitySetup() {
   }
 
   const usernameKey = usernameValidation.normalized;
+  const usernameExact = getCaseSensitiveUsernameInputValue(usernameRaw) || usernameKey;
   const normalizedDisplayName = requireFullProfileFields
     ? normalizeDisplayNameValue(displayValidation.normalized)
     : normalizeDisplayNameValue(user.displayName || "");
@@ -4078,15 +4133,16 @@ async function submitGoogleIdentitySetup() {
   try {
     if (requireFullProfileFields) {
       try {
-        const usernameExists = await usernameExistsLiveInFirestore(usernameKey);
+        const usernameExists = await usernameExistsLiveInFirestore(usernameExact);
         if (usernameExists) {
-          const resolvedUsername = await resolveUserDirectoryByUsername(usernameKey, {
+          const suggestions = await getAvailableUsernameSuggestions(usernameExact);
+          const resolvedUsername = await resolveUserDirectoryByUsername(usernameExact, {
             forceRefresh: true,
             preferServer: true
           }).catch(() => null);
           if (resolvedUsername?.uid && resolvedUsername.uid !== user.uid) {
             resetFinalizationLock();
-            showGoogleIdentityError("This username already exists. Choose a different username.");
+            showGoogleIdentityError(getUsernameTakenMessage(suggestions));
             return;
           }
         }
@@ -4134,10 +4190,10 @@ async function submitGoogleIdentitySetup() {
 
     const displayNameChangeAppliedAtMs = getServerNowDate().getTime();
     if (requireFullProfileFields) {
-      await claimUsernameDirectoryEntry(user.uid, usernameKey, safeEmail, normalizedDisplayName);
+      await claimUsernameDirectoryEntry(user.uid, usernameExact, safeEmail, normalizedDisplayName);
       await updateProfile(user, { displayName: normalizedDisplayName });
       await upsertUserDirectoryProfile(user, {
-        username: usernameKey,
+        username: usernameExact,
         displayName: normalizedDisplayName
       });
     }
@@ -4190,7 +4246,7 @@ async function submitGoogleIdentitySetup() {
     }
 
     if (requireFullProfileFields) {
-      cacheAccountUsername(user.uid, usernameKey);
+      cacheAccountUsername(user.uid, usernameExact);
     }
     rememberLocalGoogleIdentityCompletion(user.uid);
     await user.reload().catch((err) => structuredLog('warn', 'auth.reload.3', err?.message || String(err)));
@@ -4199,7 +4255,8 @@ async function submitGoogleIdentitySetup() {
     googleIdentitySetupFinalizingUserId = "";
     const claimCode = String(err?.message || "");
     if (claimCode === "USERNAME_TAKEN") {
-      showGoogleIdentityError("This username already exists. Choose a different username.");
+      const suggestions = await getAvailableUsernameSuggestions(usernameExact);
+      showGoogleIdentityError(getUsernameTakenMessage(suggestions));
       return;
     }
     if (err?.code === "auth/weak-password") {
@@ -4286,7 +4343,7 @@ let welcomeGuideStepIndex = 0;
 let welcomeGuideUserId = "";
 let welcomeGuideCheckedThisSession = false;
 let welcomeGuideCompleting = false;
-const friendRequestActionsInFlight = new Set();
+const friendRequestActionsInFlight = new Map();
 const WELCOME_GUIDE_VERSION = 3;
 const TOS_VERSION = "2026-05-14";
 
@@ -4714,6 +4771,8 @@ function registerAuthBackoffFailure(scope, identifier) {
 
 function setResendVerificationButtonState() {
   if (!resendVerificationButton) return;
+  resendVerificationButton.style.display = authMode === "signin" ? "block" : "none";
+  if (authMode !== "signin") return;
   if (verificationCooldownRemaining > 0) {
     resendVerificationButton.disabled = true;
     resendVerificationButton.innerText = `Resend Verification (${verificationCooldownRemaining}s)`;
@@ -5106,10 +5165,10 @@ function openTosModal(userId = "") {
     tosReadCheckbox.closest(".tos-consent")?.classList.remove("needs-attention");
   }
   if (tosAgreeBtn) tosAgreeBtn.disabled = false;
-  // Keep auth modal hidden and reveal the dashboard shell beneath the TOS gate.
+  // Keep the terms gate separate from dashboard loading.
   if (signInModal) signInModal.style.display = "none";
-  revealDashboardForSetupOverlay();
-  setPageTitle("dashboard");
+  if (dashboard) dashboard.style.display = "none";
+  if (accountBtn) accountBtn.style.display = "none";
   tosModal.style.display = "flex";
   ensureAppBackGuardState("tos-gate", true);
 }
@@ -5431,22 +5490,24 @@ async function finalizePendingEmailSignupProfile(user) {
     throw new Error("Your saved signup details are no longer valid. Please contact support before continuing.");
   }
 
-  const usernameKey = usernameValidation.normalized;
+  const usernameExact = getCaseSensitiveUsernameInputValue(pending.username || "") || usernameValidation.normalized;
   const displayName = normalizeDisplayNameValue(displayValidation.normalized);
-  const existing = await resolveUserDirectoryByUsername(usernameKey, {
+  const existing = await resolveUserDirectoryByUsername(usernameExact, {
     forceRefresh: true,
     preferServer: true
   });
   if (existing?.uid && existing.uid !== activeUser.uid) {
-    throw new Error("That username was claimed while your email was being verified. Please contact support to choose another username.");
+    const suggestions = await getAvailableUsernameSuggestions(usernameExact);
+    throw new Error(`That username was claimed while your email was being verified. ${getUsernameTakenMessage(suggestions)}`);
   }
 
-  await claimUsernameDirectoryEntry(activeUser.uid, usernameKey, email, displayName);
+  await claimUsernameDirectoryEntry(activeUser.uid, usernameExact, email, displayName);
   await updateProfile(activeUser, { displayName });
   const displayNameChangeAppliedAtMs = getServerNowDate().getTime();
   await safeSetDoc(doc(db, "users", activeUser.uid, "settings", "profile"), {
     googleIdentitySetupCompleted: false,
-    username: usernameKey,
+    username: usernameExact,
+    name: usernameExact,
     displayName,
     displayNameDashboardChangedAt: new Date(),
     displayNameDashboardChangedAtMs: displayNameChangeAppliedAtMs,
@@ -5454,10 +5515,10 @@ async function finalizePendingEmailSignupProfile(user) {
     updatedAt: serverTimestamp()
   }, "profile", { merge: true });
   await upsertUserDirectoryProfile(activeUser, {
-    username: usernameKey,
+    username: usernameExact,
     displayName
   });
-  cacheAccountUsername(activeUser.uid, usernameKey);
+  cacheAccountUsername(activeUser.uid, usernameExact);
   clearPendingEmailSignup(email);
   return true;
 }
@@ -5465,7 +5526,7 @@ async function finalizePendingEmailSignupProfile(user) {
 async function handleAuth() {
   const username = usernameInput.value.trim();
   const displayNameRaw = String(displayNameInput?.value || "").trim();
-  let usernameKey = normalizeUsernameForLookup(username);
+  let usernameKey = normalizeUsernameForDirectoryKey(username);
   const email = emailInput.value.trim().toLowerCase();
   const password = passwordInput.value.trim();
   const error = document.getElementById("signInError");
@@ -5493,10 +5554,11 @@ async function handleAuth() {
       showAuthModalError(displayValidation.message, "display_name");
       return;
     }
-    usernameKey = validation.normalized;
+    usernameKey = normalizeUsernameForDirectoryKey(username);
   }
 
   const signupDisplayName = normalizeDisplayNameValue(displayNameRaw);
+  const usernameExact = getCaseSensitiveUsernameInputValue(username);
 
   if (authMode === "signin") {
     const remaining = getAuthBackoffRemainingMs("signin", email);
@@ -5516,7 +5578,8 @@ async function handleAuth() {
       try {
         const usernameExists = await usernameExistsLiveInFirestore(usernameKey);
         if (usernameExists) {
-          showAuthModalError("This username already exists. Choose a different username.", "username_exists");
+          const suggestions = await getAvailableUsernameSuggestions(usernameExact);
+          showAuthModalError(getUsernameTakenMessage(suggestions), "username_exists");
           return;
         }
       } catch (lookupErr) {
@@ -5534,12 +5597,13 @@ async function handleAuth() {
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
       const verifyResult = await sendVerificationEmailReliable(userCredential.user);
       savePendingEmailSignup(email, {
-        username: usernameKey,
+        username: usernameExact,
         displayName: signupDisplayName
       });
 
       await signOut(auth);
       authMode = "signin";
+      setResendVerificationButtonState();
       const title = document.getElementById("modalTitle");
       const button = document.getElementById("actionButton");
       const toggleText = document.getElementById("toggleText");
@@ -6391,14 +6455,20 @@ async function claimUsernameWithFallback(options = {}) {
   const safeUserId = String(options.userId || "").trim();
   const safeEmail = String(options.email || "").trim().toLowerCase();
   const safeDisplayName = normalizeDisplayNameValue(options.displayName || "") || "User";
-  const preferredUsername = normalizeUsernameForLookup(options.preferredUsername || "");
+  const preferredUsernameExact = getCaseSensitiveUsernameInputValue(options.preferredUsername || "");
+  const preferredUsername = normalizeUsernameForLookup(preferredUsernameExact);
   const allowSuffixFallback = !!options.allowSuffixFallback;
   if (!safeUserId) throw new Error("INVALID_USERNAME");
 
   const baseUsername = preferredUsername || "user";
-  const candidates = allowSuffixFallback
+  const fallbackCandidates = allowSuffixFallback
     ? buildUsernameClaimCandidateList(baseUsername)
-    : [baseUsername];
+    : [];
+  const candidates = [
+    preferredUsernameExact || baseUsername,
+    ...fallbackCandidates.filter((candidate) => candidate !== baseUsername)
+  ];
+  if (!allowSuffixFallback) candidates.splice(1);
 
   if (allowSuffixFallback) {
     const seen = new Set(candidates);
@@ -6448,7 +6518,7 @@ async function resolveUserDirectoryByUsername(usernameValue, options = {}) {
   const inputValidation = validateSignupUsername(rawInput);
   if (!inputValidation.ok) return null;
   const rawWithoutAt = rawInput.startsWith("@") ? rawInput.slice(1).trim() : rawInput;
-  const usernameKey = inputValidation.normalized;
+  const usernameKey = normalizeUsernameForDirectoryKey(rawInput);
   const forceRefresh = !!options?.forceRefresh;
   const preferServer = !!options?.preferServer;
   if (!usernameKey) return null;
@@ -6620,11 +6690,9 @@ async function resolveUserDirectoryByUsername(usernameValue, options = {}) {
           if (!uid) continue;
 
           const storedUsername = getCaseSensitiveUsernameInputValue(data.username || data.name || "");
-          const storedUsernameValidation = validateSignupUsername(storedUsername);
-          const emailLocalValidation = validateSignupUsername(email.split("@")[0] || "");
           if (
-            storedUsernameValidation.normalized !== usernameKey
-            && emailLocalValidation.normalized !== usernameKey
+            normalizeUsernameForDirectoryKey(storedUsername) !== usernameKey
+            && normalizeUsernameForDirectoryKey(email.split("@")[0] || "") !== usernameKey
           ) continue;
 
           resolved = {
@@ -6652,9 +6720,7 @@ async function resolveUserDirectoryByUsername(usernameValue, options = {}) {
         for (const docSnap of allUsernameSnap.docs) {
           const data = docSnap.data() || {};
           const candidateKeys = [data.username, data.name, docSnap.id]
-            .map((candidate) => validateSignupUsername(candidate || ""))
-            .filter((candidate) => candidate.ok)
-            .map((candidate) => candidate.normalized);
+            .map((candidate) => normalizeUsernameForDirectoryKey(candidate || ""));
           if (!candidateKeys.includes(usernameKey)) continue;
           const candidate = buildResolved(data, usernameKey);
           if (candidate) {
@@ -6695,9 +6761,9 @@ async function resolveUserDirectoryByUsername(usernameValue, options = {}) {
 async function claimUsernameDirectoryEntry(userId, usernameValue, emailValue, displayNameValue) {
   const safeUserId = String(userId || "").trim();
   const usernameValidation = validateSignupUsername(usernameValue);
-  const usernameKey = usernameValidation.normalized;
+  const usernameKey = normalizeUsernameForDirectoryKey(usernameValue);
   const safeEmail = String(emailValue || "").trim().toLowerCase();
-  const safeUsername = usernameKey;
+  const safeUsername = getCaseSensitiveUsernameInputValue(usernameValue) || usernameKey;
   const safeDisplayName = normalizeDisplayNameValue(displayNameValue) || safeUsername;
   if (!safeUserId || !usernameKey || !usernameValidation.ok || !isValidUsernameKey(usernameKey)) {
     throw new Error("INVALID_USERNAME");
@@ -6716,7 +6782,7 @@ async function claimUsernameDirectoryEntry(userId, usernameValue, emailValue, di
       uid: safeUserId,
       email: safeEmail,
       name: safeUsername,
-      username: usernameKey,
+      username: safeUsername,
       displayName: safeDisplayName,
       createdAt: existingData?.createdAt || serverTimestamp(),
       updatedAt: serverTimestamp()
@@ -6727,7 +6793,8 @@ async function claimUsernameDirectoryEntry(userId, usernameValue, emailValue, di
     uid: safeUserId,
     email: safeEmail,
     name: safeUsername,
-    username: usernameKey,
+    username: safeUsername,
+    usernameExact: safeUsername,
     displayName: safeDisplayName
   });
 
@@ -6942,16 +7009,16 @@ function buildFriendMotivationLine(friendProfile, myProfile) {
   const myTasksToday = Number(myMetrics.tasksToday) || 0;
 
   if (friendMood > 0 || myMood > 0) {
-    return `Today, you felt ${myMood > 0 ? getMoodLabelFromScore(myMood) : "nothing logged"}; ${friendName} felt ${friendMood > 0 ? getMoodLabelFromScore(friendMood) : "nothing logged"}.`;
+    return `Today — Mood: You ${myMood > 0 ? getMoodLabelFromScore(myMood) : "not logged"}; ${friendName} ${friendMood > 0 ? getMoodLabelFromScore(friendMood) : "not logged"}.`;
   }
   if (friendSleep > 0 || mySleep > 0) {
-    return `Today, you logged ${mySleep.toFixed(1)} hours of sleep; ${friendName} logged ${friendSleep.toFixed(1)} hours.`;
+    return `Today — Sleep: You ${mySleep > 0 ? `${mySleep.toFixed(1)}h` : "not logged"}; ${friendName} ${friendSleep > 0 ? `${friendSleep.toFixed(1)}h` : "not logged"}.`;
   }
   if (friendWater > 0 || myWater > 0) {
-    return `Today, you drank ${myWater} cups of water; ${friendName} drank ${friendWater} cups.`;
+    return `Today — Water: You ${myWater > 0 ? `${myWater} cups` : "not logged"}; ${friendName} ${friendWater > 0 ? `${friendWater} cups` : "not logged"}.`;
   }
   if (friendTasksToday > 0 || myTasksToday > 0) {
-    return `Today, you completed ${myTasksToday} tasks; ${friendName} completed ${friendTasksToday}.`;
+    return `Today — Tasks: You ${myTasksToday > 0 ? myTasksToday : "not logged"}; ${friendName} ${friendTasksToday > 0 ? friendTasksToday : "not logged"}.`;
   }
   return `No check-ins with ${friendName} yet today.`;
 }
@@ -7009,6 +7076,7 @@ function buildNumericFriendComparisonText({
 
   const formatCount = (value, labels) => {
     const safe = Number(value) || 0;
+    if (safe <= 0) return "Not logged";
     const formattedValue = digits <= 0 ? `${Math.round(safe)}` : safe.toFixed(digits);
     const label = safe === 1 ? labels.one : labels.other;
     return `${formattedValue} ${label}`;
@@ -7147,7 +7215,7 @@ function renderFriendMetricCardInsights() {
       gratitudeFriendInsight.innerText = "No gratitude notes today. Add one only if you want to.";
     } else {
       const friendSummary = gratitudeRows
-        .map((entry) => `${entry.name}: ${entry.count} note${entry.count === 1 ? "" : "s"}`)
+        .map((entry) => `${entry.name}: ${entry.count > 0 ? `${entry.count} note${entry.count === 1 ? "" : "s"}` : "Not logged"}`)
         .join(" · ");
 
       gratitudeFriendInsight.innerText = `Today — You: ${myCount} note${myCount === 1 ? "" : "s"} · ${friendSummary}.`;
@@ -7172,42 +7240,36 @@ function renderFriendMetricCardInsights() {
       const hasLiveWellness = Object.prototype.hasOwnProperty.call(metrics, "wellnessScoreToday");
       const directValue = Number(metrics?.wellnessScoreToday);
       const derivedValue = calculateWellnessScoreFromMetrics(metrics);
-      const effectiveValue = (hasLiveWellness && Number.isFinite(directValue))
+      const effectiveValue = (derivedValue !== null && hasLiveWellness && Number.isFinite(directValue))
         ? directValue
         : derivedValue;
       return {
         name: friendNames[index],
-        hasLiveWellness,
         value: Number.isFinite(effectiveValue)
           ? Math.max(0, Math.min(100, Math.round(effectiveValue)))
           : null
       };
     });
 
-    const availableWellnessFriends = wellnessFriendsWithSync.filter((entry) => Number.isFinite(entry.value));
-    if (!availableWellnessFriends.length) {
-      wellnessFriendInsight.innerText = "Today's wellness scores will appear after your friends open the app.";
+    const myHasLiveWellness = Object.prototype.hasOwnProperty.call(myMetrics, "wellnessScoreToday");
+    const myRawWellness = Number(myMetrics.wellnessScoreToday);
+    const myDerivedWellness = calculateWellnessScoreFromMetrics(myMetrics);
+    const myValue = (myDerivedWellness !== null && myHasLiveWellness && Number.isFinite(myRawWellness))
+      ? Math.max(0, Math.min(100, Math.round(myRawWellness)))
+      : myDerivedWellness;
+
+    if (myValue === null && wellnessFriendsWithSync.every((entry) => entry.value === null)) {
+      wellnessFriendInsight.innerText = `Today — ${wellnessFriendsWithSync.map((entry) => `${entry.name}: Not logged`).join(" · ")}.`;
       return;
     }
 
-    const myHasLiveWellness = Object.prototype.hasOwnProperty.call(myMetrics, "wellnessScoreToday");
-    const myRawWellness = Number(myMetrics.wellnessScoreToday);
-    const myValue = (myHasLiveWellness && Number.isFinite(myRawWellness))
-      ? Math.max(0, Math.min(100, Math.round(myRawWellness)))
-      : calculateWellnessScoreValue();
-
     let comparisonText = buildNumericFriendComparisonText({
-      friends: availableWellnessFriends,
+      friends: wellnessFriendsWithSync,
       myValue,
       unit: { one: "wellness point", other: "wellness points" },
       digits: 0,
       noDataMessage: "There are no wellness check-ins to show yet"
     });
-
-    const pendingSyncCount = wellnessFriendsWithSync.length - availableWellnessFriends.length;
-    if (pendingSyncCount > 0) {
-      comparisonText += ` Waiting for ${pendingSyncCount} friend${pendingSyncCount === 1 ? "" : "s"} to open the app.`;
-    }
 
     wellnessFriendInsight.innerText = comparisonText;
   }
@@ -7283,8 +7345,9 @@ function renderFriendRequests(rows) {
 
     actions.append(acceptBtn, declineBtn);
     row.append(actions);
-    if (friendRequestActionsInFlight.has(row.dataset.requestKey)) {
-      setFriendRequestRowBusy(row, true);
+    const activeAction = friendRequestActionsInFlight.get(row.dataset.requestKey);
+    if (activeAction) {
+      setFriendRequestRowBusy(row, true, activeAction);
     }
     friendRequestsList.appendChild(row);
   });
@@ -7310,13 +7373,19 @@ function renderFriendsInsights(rows, myProfile) {
     const latestMoodMeta = getMoodStateMeta(metrics.moodToday);
     const latestMoodText = escapeHtml(latestMoodMeta.logged ? latestMoodMeta.label : "Not logged");
     const motivation = escapeHtml(buildFriendMotivationLine(profile, myProfile));
+    const tasksToday = Number(metrics.tasksToday) || 0;
+    const waterToday = Number(metrics.waterToday) || 0;
+    const sleepToday = Number(metrics.sleepToday) || 0;
+    const tasksText = tasksToday > 0 ? String(tasksToday) : "Not logged";
+    const waterText = waterToday > 0 ? `${waterToday} cups` : "Not logged";
+    const sleepText = sleepToday > 0 ? `${sleepToday.toFixed(1)}h` : "Not logged";
 
     const row = document.createElement("div");
     row.className = "friend-row";
     row.innerHTML = `
       <strong>${friendName}</strong>
-      <small>Tasks today: ${Number(metrics.tasksToday) || 0} • Water today: ${Number(metrics.waterToday) || 0} cups</small>
-      <small>Sleep today: ${(Number(metrics.sleepToday) || 0).toFixed(1)}h • Mood today: ${latestMoodText}</small>
+      <small>Tasks today: ${tasksText} • Water today: ${waterText}</small>
+      <small>Sleep today: ${sleepText} • Mood today: ${latestMoodText}</small>
       <small>${motivation}</small>
     `;
     friendsInsightsList.appendChild(row);
@@ -7325,7 +7394,12 @@ function renderFriendsInsights(rows, myProfile) {
 
 function renderCurrentFriends(rows) {
   if (!currentFriendsList) return;
-  if (!rows.length) {
+  const allRows = Array.isArray(rows) ? rows : [];
+  currentFriendsRows = allRows;
+  const visibleRows = allRows.filter((entry) => (
+    !friendRequestAcceptingUids.has(String(entry?.friendUid || "").trim())
+  ));
+  if (!visibleRows.length) {
     hasCurrentFriends = false;
     currentFriendsList.innerHTML = `<div class="friend-row"><small>No friends linked yet.</small></div>`;
     return;
@@ -7333,7 +7407,7 @@ function renderCurrentFriends(rows) {
 
   hasCurrentFriends = true;
   currentFriendsList.innerHTML = "";
-  rows.forEach((entry) => {
+  visibleRows.forEach((entry) => {
     const row = document.createElement("div");
     row.className = "friend-row";
     row.dataset.requestKey = `sent:${String(entry?.id || "")}`;
@@ -7344,7 +7418,7 @@ function renderCurrentFriends(rows) {
       name: entry.friendName
     }, "Friend"));
     const friendHandle = escapeHtml(formatUsernameHandle(entry.friendUsername, entry.friendEmail));
-    row.innerHTML = `<strong>${friendDisplayName}</strong><small>${friendHandle}</small><small>Connected friend</small>`;
+    row.innerHTML = `<strong>${friendDisplayName}</strong><small>${friendHandle}</small><small>Connected Friend</small>`;
 
     const actions = document.createElement("div");
     actions.className = "friend-actions";
@@ -7765,7 +7839,7 @@ async function cancelSentFriendRequest(entry) {
   if (!entryId) return;
   const actionKey = `sent:${entryId}:cancel`;
   if (friendRequestActionsInFlight.has(actionKey)) return;
-  friendRequestActionsInFlight.add(actionKey);
+  friendRequestActionsInFlight.set(actionKey, "cancel");
   const requestRow = Array.from(sentRequestsList?.querySelectorAll(".friend-row[data-request-key]") || [])
     .find((row) => row.dataset.requestKey === `sent:${entryId}`);
   requestRow?.remove();
@@ -8114,7 +8188,9 @@ async function upsertUserDirectoryProfile(user, options = {}) {
         .sort((left, right) => String(left.id || "").localeCompare(String(right.id || "")))[0];
       if (firstMatch) {
         const usernameData = firstMatch.data() || {};
-        existingUsernameFromDirectory = getNormalizedUsernameIdentity(usernameData.username || usernameData.name || firstMatch.id, safeEmail);
+        existingUsernameFromDirectory = getCaseSensitiveUsernameInputValue(
+          usernameData.name || usernameData.username || firstMatch.id
+        );
         existingDisplayNameFromDirectory = normalizeDisplayNameValue(usernameData.displayName);
       }
     } catch (_) {
@@ -8150,6 +8226,15 @@ async function upsertUserDirectoryProfile(user, options = {}) {
     || googleNameSeed
     || (!isGoogleAccount ? getEmailLocalIdentity(safeEmail) : "")
     || "user";
+  const safeUsernameDisplay = [
+    options?.username,
+    existingProfileData.username,
+    existingProfileData.name,
+    existingUsernameFromDirectory
+  ].map(getCaseSensitiveUsernameInputValue).find((candidate) => (
+    validateSignupUsername(candidate).ok
+    && getNormalizedUsernameIdentity(candidate, safeEmail) === safeUsername
+  )) || safeUsername;
   const legacyDotMigration = optionUsernameHadDot || existingProfileUsernameHadDot || existingDirectoryUsernameHadDot;
 
   const safeDisplayName = normalizeDisplayNameValue(options?.displayName)
@@ -8161,8 +8246,8 @@ async function upsertUserDirectoryProfile(user, options = {}) {
   const profilePayload = {
     uid: user.uid,
     email: safeEmail,
-    name: safeUsername,
-    username: safeUsername,
+    name: safeUsernameDisplay,
+    username: safeUsernameDisplay,
     displayName: safeDisplayName,
     updatedAt: serverTimestamp()
   };
@@ -8187,7 +8272,7 @@ async function upsertUserDirectoryProfile(user, options = {}) {
       userId: user.uid,
       email: safeEmail,
       displayName: safeDisplayName,
-      preferredUsername: safeUsername,
+      preferredUsername: safeUsernameDisplay,
       allowSuffixFallback: (isGoogleAccount && !!googleNameSeed) || legacyDotMigration
     });
 
@@ -8451,9 +8536,33 @@ async function loadFriendRequests(userId, showLoginAlert = false) {
     }
 
     renderFriendRequests(rows);
+    if (!rows.length && pendingFriendRequestLoginAlertUserId === userId) {
+      pendingFriendRequestLoginAlertUserId = "";
+    }
     if (rows.length && showLoginAlert && !friendRequestLoginAlertShown) {
+      const dashboardReady = dashboard
+        && dashboard.style.display !== "none"
+        && !dashboard.classList.contains("preload-shell");
+      if (!dashboardReady) {
+        pendingFriendRequestLoginAlertUserId = userId;
+        return;
+      }
+      pendingFriendRequestLoginAlertUserId = "";
       friendRequestLoginAlertShown = true;
-      await appAlert(`You have ${rows.length} pending friend request${rows.length === 1 ? "" : "s"}. Open Account → Friend Requests to accept or decline.`, { title: "Friend requests" });
+      await appAlert("", {
+        title: "Friend requests",
+        eyebrow: "NEW ACTIVITY",
+        sections: [
+          {
+            label: `${rows.length} pending friend request${rows.length === 1 ? "" : "s"}`,
+            text: "Waiting for your response."
+          },
+          {
+            label: "Review them",
+            text: "Open Account > Friends > Friend Requests to accept or decline."
+          }
+        ]
+      });
     }
   } catch (err) {
     notifyFirestoreError(err);
@@ -8992,7 +9101,7 @@ async function submitAddFriendRequest() {
 
   const targetUsernameInput = String(addFriendEmailInput?.value || "").trim();
   const targetUsernameValidation = validateSignupUsername(targetUsernameInput);
-  const targetUsernameKey = targetUsernameValidation.normalized;
+  const targetUsernameKey = normalizeUsernameForDirectoryKey(targetUsernameInput);
   const senderEmail = String(user.email || "").trim().toLowerCase();
   if (!targetUsernameInput) {
     setAddFriendError("Friend username is required.");
@@ -9005,8 +9114,8 @@ async function submitAddFriendRequest() {
 
   const knownOwnUsernames = [
     readCachedAccountUsername(user.uid),
-    normalizeUsernameForLookup(accountName?.innerText || ""),
-    normalizeUsernameForLookup(user.displayName || "")
+    normalizeUsernameForDirectoryKey(accountName?.innerText || ""),
+    normalizeUsernameForDirectoryKey(user.displayName || "")
   ].filter(Boolean);
   if (knownOwnUsernames.includes(targetUsernameKey)) {
     setAddFriendError("You cannot send a friend request to yourself.");
@@ -9034,7 +9143,8 @@ async function submitAddFriendRequest() {
     if (targetDirectory) {
       targetUid = String(targetDirectory.uid || "").trim();
       targetEmail = String(targetDirectory.email || "").trim().toLowerCase();
-      targetUsername = getNormalizedUsernameIdentity(targetDirectory.username || targetDirectory.name || targetUsernameKey, targetEmail)
+      targetUsername = targetDirectory.usernameExact
+        || getCaseSensitiveUsernameInputValue(targetDirectory.username || targetDirectory.name || targetUsernameKey)
         || targetUsernameKey;
       targetDisplayName = normalizeDisplayNameValue(targetDirectory.displayName)
         || normalizeDisplayNameValue(targetDirectory.name)
@@ -9388,10 +9498,14 @@ async function respondToFriendRequest(requestEntry, action) {
   if (!user?.uid || !fromUid) return false;
   const actionKey = `${source}:${requestId}`;
   if (friendRequestActionsInFlight.has(actionKey)) return false;
-  friendRequestActionsInFlight.add(actionKey);
+  const accepted = action === "accept";
+  friendRequestActionsInFlight.set(actionKey, action);
+  if (accepted) {
+    friendRequestAcceptingUids.add(fromUid);
+    renderCurrentFriends(currentFriendsRows);
+  }
   const requestRow = Array.from(friendRequestsList?.querySelectorAll(".friend-row[data-request-key]") || [])
     .find((row) => row.dataset.requestKey === `${source}:${requestId}`);
-  const accepted = action === "accept";
   setFriendRequestRowBusy(requestRow, true, accepted ? "accept" : "decline");
   try {
     const requestRef = source === "queue"
@@ -9651,6 +9765,12 @@ async function respondToFriendRequest(requestEntry, action) {
     return false;
   } finally {
     friendRequestActionsInFlight.delete(actionKey);
+    if (accepted) {
+      friendRequestAcceptingUids.delete(fromUid);
+      if (auth.currentUser?.uid === user.uid) {
+        renderCurrentFriends(currentFriendsRows);
+      }
+    }
     const currentRequestRow = Array.from(friendRequestsList?.querySelectorAll(".friend-row[data-request-key]") || [])
       .find((row) => row.dataset.requestKey === `${source}:${requestId}`);
     setFriendRequestRowBusy(currentRequestRow || requestRow, false);
@@ -10445,7 +10565,7 @@ let weeklyTargets = {
 };
 const userTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "local";
 const FIRESTORE_CRASH_MESSAGE = "Something went wrong. Please try again later.";
-const FIRESTORE_OFFLINE_MESSAGE = "Your connection seems unavailable, so this action couldn't sync. We've switched to Offline AI—the built-in assistant can still help with supported tasks. Your ONNX AI will reload in the background once you're online again. You can keep going with Offline AI in the meantime.";
+const FIRESTORE_OFFLINE_MESSAGE = "Firestore could not reach its server, so this action couldn't sync. We've switched to Offline AI—the built-in assistant can still help with supported tasks. Your ONNX AI will reload in the background once Firestore connectivity is restored. You can keep going with Offline AI in the meantime.";
 const AI_DAILY_LIMIT = 20;
 const AI_MAX_MESSAGE_LENGTH = 1200;
 const MOOD_DAILY_LIMIT = 20;
@@ -10523,6 +10643,9 @@ let addFriendSubmitting = false;
 let importBackoffCooldownEmail = "";
 let importBackoffCooldownIntervalId = null;
 let friendRequestLoginAlertShown = false;
+let pendingFriendRequestLoginAlertUserId = "";
+const friendRequestAcceptingUids = new Set();
+let currentFriendsRows = [];
 let friendInsightProfiles = [];
 let hasCurrentFriends = false;
 let lastFriendQueueProfileSyncAt = 0;
@@ -11106,11 +11229,12 @@ function updateClearDataButtonState() {
 function isFirestoreOfflineError(err) {
   const code = String(err?.code || "").toLowerCase();
   const message = String(err?.message || err || "").toLowerCase();
-  const details = `${code} ${message}`;
-  return (typeof navigator !== "undefined" && navigator.onLine === false)
-    || code.includes("unavailable")
-    || code.includes("deadline-exceeded")
-    || /offline|network|failed to fetch|connection (?:dropped|lost|unavailable)/.test(details);
+  const status = Number(err?.status || err?.statusCode || err?.customData?.httpStatus);
+  if (status === 400 || /\b(?:http(?: status)?[: ]*)?400\b/.test(message)) return false;
+  return code === "unavailable"
+    || code.endsWith("/unavailable")
+    || code === "deadline-exceeded"
+    || code.endsWith("/deadline-exceeded");
 }
 
 function resetFirestoreOfflineAlert() {
@@ -11126,7 +11250,12 @@ function notifyFirestoreError(err, alreadyLogged = false, options = {}) {
     // Ignore post-signout auth races that surface as permission-denied.
     return;
   }
-  const isOfflineError = isFirestoreOfflineError(err);
+  const looksOffline = isFirestoreOfflineError(err);
+  if (looksOffline && !options.offlineVerified && !options.connectivityProbeFailed) {
+    if (!firestoreConnectivityOffline) scheduleFirestoreConnectivityProbe(0, err);
+    return;
+  }
+  const isOfflineError = looksOffline && options.offlineVerified === true;
   if (isOfflineError) activateLocalAiOfflineMode();
   if (isOfflineError && options.suppressOfflineAlert) return;
   if (isOfflineError && firestoreOfflineAlertShown) return;
@@ -11137,7 +11266,7 @@ function notifyFirestoreError(err, alreadyLogged = false, options = {}) {
       firestoreOfflineAlertNeedsRecovery = true;
     }
     const title = isOfflineError
-      ? navigator.onLine === false ? "You're offline" : "Connection unavailable"
+      ? "Connection unavailable"
       : "Something went wrong";
     void appAlert(
       isOfflineError ? FIRESTORE_OFFLINE_MESSAGE : FIRESTORE_CRASH_MESSAGE,
@@ -11301,7 +11430,7 @@ function countTodayFromDates(dateValues) {
 }
 
 function getMoodDailyCount() {
-  const logsCount = countTodayFromDates(moodDates);
+  const logsCount = countMoodEntriesForDate(getTodayKey());
   return Math.max(logsCount, moodDailyUsageCount);
 }
 
@@ -11536,10 +11665,10 @@ function buildMoodAverageByDayMap(dayKeys = null) {
     : (Array.isArray(dayKeys) ? new Set(dayKeys) : null);
 
   const buckets = new Map();
-  moodHistory.forEach((entry, index) => {
-    const key = dateToKey(moodDates[index]);
+  getCountedMoodEntries().forEach((entry) => {
+    const key = dateToKey(entry.time);
     if (!key || (daySet && !daySet.has(key))) return;
-    const score = moodToScore(entry);
+    const score = moodToScore(entry.mood);
     if (!score) return;
     const bucket = buckets.get(key) || { sum: 0, count: 0 };
     bucket.sum += score;
@@ -15251,7 +15380,7 @@ function getWellnessReflectionLogSignature(todayKey, moodToday, waterToday, slee
   return JSON.stringify({
     todayKey,
     moodToday,
-    moodLogs: countToday(moodDates),
+    moodLogs: countMoodEntriesForDate(todayKey),
     waterToday,
     waterLogs: countToday(waterDates),
     sleepToday,
@@ -18349,11 +18478,11 @@ const LOCAL_AI_CACHE_REFRESH_INTERVAL_MS = 90 * 24 * 60 * 60 * 1000;
 const LOCAL_AI_CACHE_STATE_STORAGE_KEY = "lumevine.localAiCacheState.v1";
 const AI_LOADING_PROGRESS_START = 45;
 const AI_LOADING_PROGRESS_RANGE = 50;
-const AI_OFFLINE_CHAT_ERROR = "I couldn't sync that just now because your connection dropped. We've switched to Offline AI—the built-in assistant can still help with supported tasks. Your ONNX AI will reload in the background once you're online again. We can keep going with Offline AI in the meantime.";
+const AI_OFFLINE_CHAT_ERROR = "I couldn't sync that just now because Firestore could not reach its server. We've switched to Offline AI—the built-in assistant can still help with supported tasks. Your ONNX AI will reload in the background once Firestore connectivity is restored. We can keep going with Offline AI in the meantime.";
 let localAiPipeline = null;
 let localAiInitializationPromise = null;
 let localAiFallbackNoticePending = false;
-let localAiOfflineMode = typeof navigator !== "undefined" && navigator.onLine === false;
+let localAiOfflineMode = false;
 let localAiInitializationFailed = false;
 let localAiReconnectReloadTimer = null;
 let localAiReconnectReloadPending = false;
@@ -18362,17 +18491,23 @@ let firestoreConnectivityUserId = "";
 let firestoreConnectivityHasServerSnapshot = false;
 let firestoreConnectivityOffline = false;
 let firestoreConnectivityInitialTimeout = null;
+let firestoreConnectivityProbeTimer = null;
+let firestoreConnectivityProbeGeneration = -1;
+let firestoreConnectivityGeneration = 0;
+let firestoreConnectivityServerSnapshotVersion = 0;
+let firestoreConnectivityPendingError = null;
+const FIRESTORE_CONNECTIVITY_PROBE_RETRY_DELAY_MS = 900;
 const localAiDownloadFiles = new Map();
 let localAiCachedFiles = null;
 let localAiLastProgressMessage = "";
 let localAiLastProgressPercentage = 0;
+let localAiMaximumProgressPercentage = 0;
 
 function updateOfflineAiBadge() {
   const badge = document.getElementById("aiOfflineBadge");
   if (!badge) return;
 
-  const isOfflineAi = localAiOfflineMode
-    || (typeof navigator !== "undefined" && navigator.onLine === false);
+  const isOfflineAi = firestoreConnectivityOffline;
   badge.hidden = !isOfflineAi;
   badge.setAttribute("aria-label", isOfflineAi
     ? "Offline AI is active. The built-in rule-based assistant is being used."
@@ -18401,9 +18536,118 @@ function stopFirestoreConnectivityMonitor() {
     window.clearTimeout(firestoreConnectivityInitialTimeout);
     firestoreConnectivityInitialTimeout = null;
   }
+  if (firestoreConnectivityProbeTimer) {
+    window.clearTimeout(firestoreConnectivityProbeTimer);
+    firestoreConnectivityProbeTimer = null;
+  }
+  firestoreConnectivityGeneration += 1;
   firestoreConnectivityUserId = "";
   firestoreConnectivityHasServerSnapshot = false;
   firestoreConnectivityOffline = false;
+  firestoreConnectivityServerSnapshotVersion = 0;
+  firestoreConnectivityPendingError = null;
+  resetFirestoreOfflineAlert();
+  updateOfflineAiBadge();
+}
+
+function scheduleFirestoreConnectivityProbe(delay = 0, triggerError = null) {
+  const userId = String(firestoreConnectivityUserId || auth.currentUser?.uid || "").trim();
+  if (!firestoreConnectivityUserId && userId) startFirestoreConnectivityMonitor(userId);
+  if (!userId) return;
+  if (triggerError && !firestoreConnectivityPendingError) {
+    firestoreConnectivityPendingError = triggerError;
+  }
+  if (firestoreConnectivityProbeTimer || firestoreConnectivityProbeGeneration === firestoreConnectivityGeneration) return;
+  const generation = firestoreConnectivityGeneration;
+  firestoreConnectivityProbeTimer = window.setTimeout(() => {
+    firestoreConnectivityProbeTimer = null;
+    void verifyFirestoreConnectivity(userId, generation);
+  }, delay);
+}
+
+async function verifyFirestoreConnectivity(userId, generation) {
+  const isCurrentCheck = () => generation === firestoreConnectivityGeneration
+    && firestoreConnectivityUserId === userId
+    && auth.currentUser?.uid === userId;
+  if (!isCurrentCheck() || firestoreConnectivityProbeGeneration === generation) return;
+
+  firestoreConnectivityProbeGeneration = generation;
+  const startingSnapshotVersion = firestoreConnectivityServerSnapshotVersion;
+  let lastOfflineError = null;
+  try {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (firestoreConnectivityServerSnapshotVersion !== startingSnapshotVersion) return;
+      try {
+        await getDocFromServer(doc(db, "users", userId, "settings", "timeSync"));
+        if (!isCurrentCheck()) return;
+        markFirestoreServerConnected(userId, generation);
+        return;
+      } catch (err) {
+        if (
+          !isCurrentCheck()
+          || firestoreConnectivityServerSnapshotVersion !== startingSnapshotVersion
+        ) return;
+        if (!isFirestoreOfflineError(err)) {
+          structuredLog("info", "firestore.connectivity_probe_non_offline", err?.message || String(err), {
+            code: String(err?.code || "")
+          });
+          markFirestoreServerConnected(userId, generation);
+          return;
+        }
+        lastOfflineError = err;
+        if (attempt === 0) {
+          await new Promise((resolve) => window.setTimeout(resolve, FIRESTORE_CONNECTIVITY_PROBE_RETRY_DELAY_MS));
+        }
+      }
+    }
+
+    if (lastOfflineError && isCurrentCheck()) {
+      firestoreConnectivityPendingError = null;
+      firestoreConnectivityOffline = true;
+      notifyFirestoreError(lastOfflineError, true, { offlineVerified: true });
+    }
+  } finally {
+    if (firestoreConnectivityProbeGeneration === generation) {
+      firestoreConnectivityProbeGeneration = -1;
+    }
+  }
+}
+
+function flushFirestoreConnectivityPendingError() {
+  const pendingError = firestoreConnectivityPendingError;
+  firestoreConnectivityPendingError = null;
+  if (pendingError) {
+    notifyFirestoreError(pendingError, true, { connectivityProbeFailed: true });
+  }
+}
+
+function markFirestoreServerConnected(userId, generation) {
+  if (
+    generation !== firestoreConnectivityGeneration
+    || firestoreConnectivityUserId !== userId
+    || auth.currentUser?.uid !== userId
+  ) return;
+
+  firestoreConnectivityHasServerSnapshot = true;
+  firestoreConnectivityServerSnapshotVersion += 1;
+  if (firestoreConnectivityInitialTimeout) {
+    window.clearTimeout(firestoreConnectivityInitialTimeout);
+    firestoreConnectivityInitialTimeout = null;
+  }
+  if (firestoreConnectivityProbeTimer) {
+    window.clearTimeout(firestoreConnectivityProbeTimer);
+    firestoreConnectivityProbeTimer = null;
+  }
+  const connectionRecovered = firestoreConnectivityOffline;
+  firestoreConnectivityOffline = false;
+  resetFirestoreOfflineAlert();
+  flushFirestoreConnectivityPendingError();
+  if (connectionRecovered || localAiOfflineMode) {
+    localAiOfflineMode = true;
+    localAiInitializationFailed = false;
+    updateOfflineAiBadge();
+    scheduleLocalAiReconnectReload();
+  }
 }
 
 function startFirestoreConnectivityMonitor(userId) {
@@ -18412,28 +18656,15 @@ function startFirestoreConnectivityMonitor(userId) {
 
   stopFirestoreConnectivityMonitor();
   firestoreConnectivityUserId = targetUid;
+  const generation = firestoreConnectivityGeneration;
   const isCurrentUser = () => auth.currentUser?.uid === targetUid
-    && firestoreConnectivityUserId === targetUid;
-  const reportConnectionLoss = (err) => {
-    if (!isCurrentUser() || firestoreConnectivityOffline) return;
-    firestoreConnectivityOffline = true;
-    notifyFirestoreError(err, true);
-  };
-
-  if (navigator.onLine === false) {
-    reportConnectionLoss({
-      code: "unavailable",
-      message: "The device is offline."
-    });
-  }
+    && firestoreConnectivityUserId === targetUid
+    && generation === firestoreConnectivityGeneration;
 
   firestoreConnectivityInitialTimeout = window.setTimeout(() => {
     firestoreConnectivityInitialTimeout = null;
     if (!isCurrentUser() || firestoreConnectivityHasServerSnapshot) return;
-    reportConnectionLoss({
-      code: "unavailable",
-      message: "Firestore has not connected yet."
-    });
+    scheduleFirestoreConnectivityProbe();
   }, 15000);
 
   firestoreConnectivityUnsubscribe = onSnapshot(
@@ -18443,54 +18674,21 @@ function startFirestoreConnectivityMonitor(userId) {
       if (!isCurrentUser()) return;
       if (snapshot.metadata.fromCache) {
         if (firestoreConnectivityHasServerSnapshot) {
-          reportConnectionLoss({
-            code: "unavailable",
-            message: "The Firestore connection was lost."
-          });
+          scheduleFirestoreConnectivityProbe();
         }
         return;
       }
 
-      firestoreConnectivityHasServerSnapshot = true;
-      if (firestoreConnectivityInitialTimeout) {
-        window.clearTimeout(firestoreConnectivityInitialTimeout);
-        firestoreConnectivityInitialTimeout = null;
-      }
-      const connectionRecovered = firestoreConnectivityOffline;
-      firestoreConnectivityOffline = false;
-      resetFirestoreOfflineAlert();
-      if (connectionRecovered || localAiOfflineMode) {
-        localAiOfflineMode = true;
-        localAiInitializationFailed = false;
-        updateOfflineAiBadge();
-        scheduleLocalAiReconnectReload();
-      }
+      markFirestoreServerConnected(targetUid, generation);
     },
     (err) => {
       if (isFirestoreOfflineError(err)) {
-        reportConnectionLoss(err);
+        scheduleFirestoreConnectivityProbe();
       } else {
         structuredLog("warn", "firestore.connectivity_monitor", err?.message || String(err));
       }
     }
   );
-}
-
-function waitForLocalAiOrOffline(initializationPromise) {
-  if (typeof window === "undefined" || typeof navigator === "undefined") {
-    return initializationPromise;
-  }
-
-  let handleOffline;
-  const offlinePromise = new Promise((resolve) => {
-    handleOffline = () => resolve(false);
-    window.addEventListener("offline", handleOffline, { once: true });
-    if (navigator.onLine === false) handleOffline();
-  });
-
-  return Promise.race([initializationPromise, offlinePromise]).finally(() => {
-    if (handleOffline) window.removeEventListener("offline", handleOffline);
-  });
 }
 
 function setDashboardAiProgress(message, percentage = null, isComplete = false) {
@@ -18508,9 +18706,18 @@ function setDashboardAiProgress(message, percentage = null, isComplete = false) 
   heading.textContent = "Getting your on-device AI ready";
   caption.textContent = message;
   const requestedPercentage = Number(percentage);
-  const boundedPercentage = Number.isFinite(requestedPercentage)
+  let boundedPercentage = Number.isFinite(requestedPercentage)
     ? Math.min(100, Math.max(0, Math.round(requestedPercentage)))
     : 0;
+  if (isComplete) {
+    localAiMaximumProgressPercentage = 100;
+  } else {
+    localAiMaximumProgressPercentage = Math.max(
+      localAiMaximumProgressPercentage,
+      Math.min(99, boundedPercentage)
+    );
+    boundedPercentage = localAiMaximumProgressPercentage;
+  }
   const overallPercentage = isComplete
     ? 100
     : Math.round(AI_LOADING_PROGRESS_START + (boundedPercentage * AI_LOADING_PROGRESS_RANGE) / 100);
@@ -18739,7 +18946,7 @@ function notifyLocalAiFallbackIfNeeded() {
 }
 
 function finishLocalAiReconnectReload() {
-  if (navigator.onLine === false || firestoreConnectivityOffline || !localAiPipeline) return;
+  if (firestoreConnectivityOffline || !localAiPipeline) return;
   const wasReconnectPending = localAiReconnectReloadPending;
   localAiReconnectReloadPending = false;
   localAiOfflineMode = false;
@@ -18749,7 +18956,7 @@ function finishLocalAiReconnectReload() {
 
 function startLocalAiReconnectReload() {
   localAiReconnectReloadTimer = null;
-  if (navigator.onLine === false || firestoreConnectivityOffline) {
+  if (firestoreConnectivityOffline) {
     localAiReconnectReloadPending = false;
     return;
   }
@@ -18758,7 +18965,7 @@ function startLocalAiReconnectReload() {
   if (localAiInitializationPromise) {
     const activeInitialization = localAiInitializationPromise;
     void activeInitialization.then(() => {
-      if (navigator.onLine === false) {
+      if (firestoreConnectivityOffline) {
         localAiReconnectReloadPending = false;
       } else if (localAiPipeline) {
         finishLocalAiReconnectReload();
@@ -18788,17 +18995,14 @@ function scheduleLocalAiReconnectReload() {
 }
 
 function initializeLocalAiModel(options = {}) {
-  if (
-    (typeof navigator !== "undefined" && navigator.onLine === false)
-    || firestoreConnectivityOffline
-  ) {
+  if (firestoreConnectivityOffline) {
     localAiOfflineMode = true;
     updateOfflineAiBadge();
     return Promise.resolve(false);
   }
   if (localAiPipeline) return Promise.resolve(true);
   if (localAiInitializationPromise) {
-    return waitForLocalAiOrOffline(localAiInitializationPromise);
+    return localAiInitializationPromise;
   }
 
   const keepOfflineUntilReady = options.keepOfflineUntilReady === true || localAiReconnectReloadPending;
@@ -18806,6 +19010,7 @@ function initializeLocalAiModel(options = {}) {
   localAiFallbackNoticePending = false;
   localAiOfflineMode = keepOfflineUntilReady;
   localAiInitializationFailed = false;
+  localAiMaximumProgressPercentage = 0;
   localAiDownloadFiles.clear();
   localAiCachedFiles = null;
   updateOfflineAiBadge();
@@ -18848,13 +19053,6 @@ function initializeLocalAiModel(options = {}) {
 
       await completeLocalAiCacheRefresh(cachePlan);
 
-      if (navigator.onLine === false) {
-        localAiPipeline = null;
-        localAiOfflineMode = true;
-        updateOfflineAiBadge();
-        return false;
-      }
-
       if (firestoreConnectivityOffline) {
         localAiOfflineMode = true;
         updateOfflineAiBadge();
@@ -18882,38 +19080,19 @@ function initializeLocalAiModel(options = {}) {
       localAiInitializationPromise = null;
     }
   })();
-  return waitForLocalAiOrOffline(localAiInitializationPromise);
+  return localAiInitializationPromise;
 }
-
-window.addEventListener("offline", () => {
-  if (firestoreConnectivityUserId) firestoreConnectivityOffline = true;
-  activateLocalAiOfflineMode();
-  if (auth.currentUser?.uid) {
-    notifyFirestoreError({
-      code: "unavailable",
-      message: "The device is offline."
-    }, true);
-  }
-});
-
-window.addEventListener("online", () => {
-  localAiOfflineMode = true;
-  localAiPipeline = null;
-  localAiInitializationFailed = false;
-  updateOfflineAiBadge();
-  if (!firestoreConnectivityOffline) scheduleLocalAiReconnectReload();
-});
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
+  if (firestoreConnectivityUserId) scheduleFirestoreConnectivityProbe();
   updateOfflineAiBadge();
   if (localAiInitializationPromise && localAiLastProgressMessage) {
     setDashboardAiProgress(localAiLastProgressMessage, localAiLastProgressPercentage);
   } else if (localAiReconnectReloadPending) {
     scheduleLocalAiReconnectReload();
   } else if (
-    navigator.onLine !== false
-    && !localAiPipeline
+    !localAiPipeline
     && !localAiInitializationFailed
     && !dashboard?.classList.contains("preload-shell")
   ) {
@@ -19647,7 +19826,7 @@ async function generateLocalAiResponse(input, user) {
   if (
     !localAiPipeline
     || localAiOfflineMode
-    || (typeof navigator !== "undefined" && navigator.onLine === false)
+    || firestoreConnectivityOffline
   ) return "";
   try {
     const result = await localAiPipeline(buildLocalAiMessages(input), {
@@ -19657,7 +19836,7 @@ async function generateLocalAiResponse(input, user) {
       top_k: 50,
       repetition_penalty: 1.05
     });
-    if (localAiOfflineMode || (typeof navigator !== "undefined" && navigator.onLine === false)) {
+    if (localAiOfflineMode || firestoreConnectivityOffline) {
       return "";
     }
     const generated = Array.isArray(result)
@@ -20251,10 +20430,10 @@ function buildSleepMoodPatternInsight(maxDays = 30) {
   const daySet = new Set(dayKeys);
 
   const moodBuckets = new Map();
-  moodHistory.forEach((entry, index) => {
-    const key = dateToKey(moodDates[index]);
+  getCountedMoodEntries().forEach((entry) => {
+    const key = dateToKey(entry.time);
     if (!key || !daySet.has(key)) return;
-    const score = moodToScore(entry);
+    const score = moodToScore(entry.mood);
     if (!score) return;
     const bucket = moodBuckets.get(key) || { sum: 0, count: 0 };
     bucket.sum += score;
@@ -22885,6 +23064,10 @@ function formatChatMarkdown(text) {
     } else {
       const spacedLine = line
         .replace(/\s+([1-9][.)])\s+/g, "\n\n$1 ")
+        .replace(
+          /(^|\n)([ \t]*\d+[.)][ \t]+.*?)([ \t]+Hope you enjoyed\b.*)$/i,
+          (match, lineStart, listItem, signOff) => `${lineStart}${listItem}\n\n${signOff.trim()}`
+        )
         .replace(new RegExp(`(^|[.!?]?\\s+)(?:\\*{1,2})?(${statusFieldPattern})(?:\\*{1,2})?\\s*:\\s*`, "gi"), (match, separator, label) => {
           if (!separator) return `${label}: `;
           return `${separator.trimEnd()}\n\n${label}: `;
@@ -23598,7 +23781,11 @@ async function aiChat(){
       const offlineError = isFirestoreOfflineError(quotaResult.error);
       renderChatMessage(
         "ai",
-        offlineError ? AI_OFFLINE_CHAT_ERROR : buildDailyLimitCountdownMessage("Daily AI limit reached for now"),
+        offlineError && firestoreConnectivityOffline
+          ? AI_OFFLINE_CHAT_ERROR
+          : offlineError
+            ? "I couldn't verify your AI limit just now. Please try again shortly."
+            : buildDailyLimitCountdownMessage("Daily AI limit reached for now"),
         false,
         null,
         null
@@ -23645,7 +23832,7 @@ async function aiChat(){
         removeAiTypingMessage(typingRow);
         renderChatMessage(
           "ai",
-          isFirestoreOfflineError()
+          firestoreConnectivityOffline
             ? AI_OFFLINE_CHAT_ERROR
             : "I could not save that response. Please try again.",
           false,
@@ -23676,7 +23863,7 @@ async function aiChat(){
     } catch (err) {
       await rollbackAiQuota(user.uid);
       removeAiTypingMessage(typingRow);
-      const offlineError = isFirestoreOfflineError(err);
+      const offlineError = firestoreConnectivityOffline;
       renderChatMessage(
         "ai",
         offlineError ? AI_OFFLINE_CHAT_ERROR : "I hit a quick issue processing that. Please try once more.",
@@ -24382,10 +24569,9 @@ function setSpotifyPlaylistError(message = "") {
 }
 
 async function loadSpotifyPlaylist(userId) {
-  const requestSequence = ++spotifyPlaylistLoadSequence;
-  setSpotifyPlaylistId(DEFAULT_SPOTIFY_PLAYLIST_ID);
   const safeUserId = String(userId || "").trim();
-  if (!safeUserId) return;
+  if (!safeUserId || (spotifyPlaylistSaveInFlight && auth.currentUser?.uid === safeUserId)) return;
+  const requestSequence = ++spotifyPlaylistLoadSequence;
 
   try {
     const setting = await fsGetDoc(doc(db, "users", safeUserId, "settings", "spotifyPlaylist"), "spotifyPlaylist");
@@ -24407,7 +24593,7 @@ async function loadSpotifyPlaylist(userId) {
     }
     if (!playlistId) {
       structuredLog("warn", "spotify.playlist.invalid_saved_value", "Saved playlist setting is not a valid Spotify playlist ID", { userId: safeUserId });
-      showToast("Your saved Spotify playlist could not be opened. The default playlist is active.");
+      showToast("Your saved Spotify playlist could not be opened. Check the playlist link and save it again.");
       return;
     }
     setSpotifyPlaylistId(playlistId);
@@ -24461,6 +24647,7 @@ async function saveSpotifyPlaylist() {
   }
 
   const saveButton = document.getElementById("spotifyPlaylistSaveBtn");
+  spotifyPlaylistLoadSequence += 1;
   spotifyPlaylistSaveInFlight = true;
   if (saveButton) saveButton.disabled = true;
   updateSpotifyPlaylistUI();
@@ -24485,6 +24672,7 @@ async function saveSpotifyPlaylist() {
 }
 
 async function resetSpotifyPlaylist() {
+  if (spotifyPlaylistSaveInFlight) return;
   const user = auth.currentUser;
   if (!user?.uid) {
     showToast("Please sign in to manage your playlist.");
@@ -24496,6 +24684,7 @@ async function resetSpotifyPlaylist() {
   }
 
   const resetButton = document.getElementById("spotifyPlaylistResetBtn");
+  spotifyPlaylistLoadSequence += 1;
   if (resetButton) resetButton.disabled = true;
   try {
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "spotifyPlaylist"));
@@ -24510,6 +24699,31 @@ async function resetSpotifyPlaylist() {
 }
 
 // Mood
+function getCountedMoodEntries() {
+  const latestMoodByDay = new Map();
+  const countedEntries = [];
+
+  moodHistory.forEach((value, index) => {
+    const moodValue = String(value || "").trim();
+    const time = moodDates[index];
+    const dayKey = dateToKey(time);
+    if (!moodValue || !dayKey) return;
+
+    if (latestMoodByDay.get(dayKey) !== moodValue) {
+      countedEntries.push({ mood: moodValue, time, index });
+    }
+    latestMoodByDay.set(dayKey, moodValue);
+  });
+
+  return countedEntries;
+}
+
+function countMoodEntriesForDate(dayKey = getTodayKey()) {
+  return getCountedMoodEntries().reduce((count, entry) => (
+    dateToKey(entry.time) === dayKey ? count + 1 : count
+  ), 0);
+}
+
 function getDisplayMoodLabel(moodValue) {
   return String(moodValue || "")
     .replace(/^[\s\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]+/u, "")
@@ -24607,11 +24821,6 @@ async function loadMoods(userId) {
   moodHistory.length = 0;
   moodEntryIds.length = 0;
   moodDates.length = 0;
-  const duplicateMoodNotice = document.getElementById("moodDuplicateNotice");
-  if (duplicateMoodNotice) {
-    duplicateMoodNotice.hidden = true;
-    duplicateMoodNotice.textContent = "";
-  }
 
   try {
     const snapshot = await getDocs(collection(db, "users", userId, "moods"));
@@ -24662,22 +24871,14 @@ async function saveMood() {
     return;
   }
 
-  const latestMoodValue = String(moodHistory[moodHistory.length - 1] || "").trim();
-  if (moodValue === latestMoodValue) {
-    const duplicateMoodNotice = document.getElementById("moodDuplicateNotice");
-    if (duplicateMoodNotice) {
-      duplicateMoodNotice.textContent = `${getDisplayMoodLabel(moodValue)} is already your latest mood check-in. It stays as your current mood; this repeat was not counted.`;
-      duplicateMoodNotice.hidden = false;
-    }
-    showToast("That is already your latest mood check-in; no duplicate was counted.");
-    return;
+  const todayKey = getTodayKey();
+  let latestMoodValue = "";
+  for (let index = moodDates.length - 1; index >= 0; index -= 1) {
+    if (dateToKey(moodDates[index]) !== todayKey) continue;
+    latestMoodValue = String(moodHistory[index] || "").trim();
+    break;
   }
-
-  const duplicateMoodNotice = document.getElementById("moodDuplicateNotice");
-  if (duplicateMoodNotice) {
-    duplicateMoodNotice.hidden = true;
-    duplicateMoodNotice.textContent = "";
-  }
+  const isRepeatedMood = moodValue === latestMoodValue;
 
   moodSubmitting = true;
   if (moodSaveBtn) moodSaveBtn.disabled = true;
@@ -24692,17 +24893,21 @@ async function saveMood() {
   updateDashboardFocus();
   showToast("Saving mood check-in...", { duration: 600000 });
 
+  let moodQuotaReserved = false;
   try {
     await ensureDailyUsageCurrent(user.uid, { skipReminderRefresh: true });
 
-    const quotaResult = await reserveDailyQuota(user.uid, "moodCount", MOOD_DAILY_LIMIT);
-    if (!quotaResult.ok) {
-      moodHistory.pop();
-      moodDates.pop();
-      await loadMoods(user.uid);
-      showToast(buildDailyLimitCountdownMessage(`You’ve reached today’s mood log limit (${MOOD_DAILY_LIMIT}/day)`));
-      updateMoodLimitUI();
-      return;
+    if (!isRepeatedMood) {
+      const quotaResult = await reserveDailyQuota(user.uid, "moodCount", MOOD_DAILY_LIMIT);
+      if (!quotaResult.ok) {
+        moodHistory.pop();
+        moodDates.pop();
+        await loadMoods(user.uid);
+        showToast(buildDailyLimitCountdownMessage(`You’ve reached today’s mood log limit (${MOOD_DAILY_LIMIT}/day)`));
+        updateMoodLimitUI();
+        return;
+      }
+      moodQuotaReserved = true;
     }
 
     try {
@@ -24730,7 +24935,7 @@ async function saveMood() {
       moodHistory.pop();
       moodDates.pop();
       await loadMoods(user.uid);
-      await rollbackDailyQuota(user.uid, "moodCount");
+      if (moodQuotaReserved) await rollbackDailyQuota(user.uid, "moodCount");
       notifyFirestoreError(err);
     }
   } catch (err) {

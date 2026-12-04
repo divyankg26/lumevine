@@ -592,7 +592,7 @@ html.dashboard-loading-active #accountBtn{
 /* DASHBOARD */
 .dashboard{
   display:grid;
-  grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));
+  grid-template-columns:repeat(3,minmax(0,1fr));
   gap:24px;
   padding:24px 24px 190px;
   display:none;
@@ -1040,13 +1040,6 @@ body.clear-data-locked{
   opacity:.58;
   filter:none;
   transform:none;
-}
-
-.mood-duplicate-notice{
-  padding:8px 10px;
-  border:1px solid rgba(255,255,255,.22);
-  border-radius:10px;
-  background:rgba(255,255,255,.08);
 }
 
 .input-group{

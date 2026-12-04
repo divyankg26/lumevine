@@ -686,10 +686,9 @@ function setSpotifyPlaylistError(message = "") {
 }
 
 async function loadSpotifyPlaylist(userId) {
-  const requestSequence = ++spotifyPlaylistLoadSequence;
-  setSpotifyPlaylistId(DEFAULT_SPOTIFY_PLAYLIST_ID);
   const safeUserId = String(userId || "").trim();
-  if (!safeUserId) return;
+  if (!safeUserId || (spotifyPlaylistSaveInFlight && auth.currentUser?.uid === safeUserId)) return;
+  const requestSequence = ++spotifyPlaylistLoadSequence;
 
   try {
     const setting = await fsGetDoc(doc(db, "users", safeUserId, "settings", "spotifyPlaylist"), "spotifyPlaylist");
@@ -711,7 +710,7 @@ async function loadSpotifyPlaylist(userId) {
     }
     if (!playlistId) {
       structuredLog("warn", "spotify.playlist.invalid_saved_value", "Saved playlist setting is not a valid Spotify playlist ID", { userId: safeUserId });
-      showToast("Your saved Spotify playlist could not be opened. The default playlist is active.");
+      showToast("Your saved Spotify playlist could not be opened. Check the playlist link and save it again.");
       return;
     }
     setSpotifyPlaylistId(playlistId);
@@ -765,6 +764,7 @@ async function saveSpotifyPlaylist() {
   }
 
   const saveButton = document.getElementById("spotifyPlaylistSaveBtn");
+  spotifyPlaylistLoadSequence += 1;
   spotifyPlaylistSaveInFlight = true;
   if (saveButton) saveButton.disabled = true;
   updateSpotifyPlaylistUI();
@@ -789,6 +789,7 @@ async function saveSpotifyPlaylist() {
 }
 
 async function resetSpotifyPlaylist() {
+  if (spotifyPlaylistSaveInFlight) return;
   const user = auth.currentUser;
   if (!user?.uid) {
     showToast("Please sign in to manage your playlist.");
@@ -800,6 +801,7 @@ async function resetSpotifyPlaylist() {
   }
 
   const resetButton = document.getElementById("spotifyPlaylistResetBtn");
+  spotifyPlaylistLoadSequence += 1;
   if (resetButton) resetButton.disabled = true;
   try {
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "spotifyPlaylist"));
@@ -814,6 +816,31 @@ async function resetSpotifyPlaylist() {
 }
 
 // Mood
+function getCountedMoodEntries() {
+  const latestMoodByDay = new Map();
+  const countedEntries = [];
+
+  moodHistory.forEach((value, index) => {
+    const moodValue = String(value || "").trim();
+    const time = moodDates[index];
+    const dayKey = dateToKey(time);
+    if (!moodValue || !dayKey) return;
+
+    if (latestMoodByDay.get(dayKey) !== moodValue) {
+      countedEntries.push({ mood: moodValue, time, index });
+    }
+    latestMoodByDay.set(dayKey, moodValue);
+  });
+
+  return countedEntries;
+}
+
+function countMoodEntriesForDate(dayKey = getTodayKey()) {
+  return getCountedMoodEntries().reduce((count, entry) => (
+    dateToKey(entry.time) === dayKey ? count + 1 : count
+  ), 0);
+}
+
 function getDisplayMoodLabel(moodValue) {
   return String(moodValue || "")
     .replace(/^[\s\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]+/u, "")
@@ -911,11 +938,6 @@ async function loadMoods(userId) {
   moodHistory.length = 0;
   moodEntryIds.length = 0;
   moodDates.length = 0;
-  const duplicateMoodNotice = document.getElementById("moodDuplicateNotice");
-  if (duplicateMoodNotice) {
-    duplicateMoodNotice.hidden = true;
-    duplicateMoodNotice.textContent = "";
-  }
 
   try {
     const snapshot = await getDocs(collection(db, "users", userId, "moods"));
@@ -966,22 +988,14 @@ async function saveMood() {
     return;
   }
 
-  const latestMoodValue = String(moodHistory[moodHistory.length - 1] || "").trim();
-  if (moodValue === latestMoodValue) {
-    const duplicateMoodNotice = document.getElementById("moodDuplicateNotice");
-    if (duplicateMoodNotice) {
-      duplicateMoodNotice.textContent = `${getDisplayMoodLabel(moodValue)} is already your latest mood check-in. It stays as your current mood; this repeat was not counted.`;
-      duplicateMoodNotice.hidden = false;
-    }
-    showToast("That is already your latest mood check-in; no duplicate was counted.");
-    return;
+  const todayKey = getTodayKey();
+  let latestMoodValue = "";
+  for (let index = moodDates.length - 1; index >= 0; index -= 1) {
+    if (dateToKey(moodDates[index]) !== todayKey) continue;
+    latestMoodValue = String(moodHistory[index] || "").trim();
+    break;
   }
-
-  const duplicateMoodNotice = document.getElementById("moodDuplicateNotice");
-  if (duplicateMoodNotice) {
-    duplicateMoodNotice.hidden = true;
-    duplicateMoodNotice.textContent = "";
-  }
+  const isRepeatedMood = moodValue === latestMoodValue;
 
   moodSubmitting = true;
   if (moodSaveBtn) moodSaveBtn.disabled = true;
@@ -996,17 +1010,21 @@ async function saveMood() {
   updateDashboardFocus();
   showToast("Saving mood check-in...", { duration: 600000 });
 
+  let moodQuotaReserved = false;
   try {
     await ensureDailyUsageCurrent(user.uid, { skipReminderRefresh: true });
 
-    const quotaResult = await reserveDailyQuota(user.uid, "moodCount", MOOD_DAILY_LIMIT);
-    if (!quotaResult.ok) {
-      moodHistory.pop();
-      moodDates.pop();
-      await loadMoods(user.uid);
-      showToast(buildDailyLimitCountdownMessage(`You’ve reached today’s mood log limit (${MOOD_DAILY_LIMIT}/day)`));
-      updateMoodLimitUI();
-      return;
+    if (!isRepeatedMood) {
+      const quotaResult = await reserveDailyQuota(user.uid, "moodCount", MOOD_DAILY_LIMIT);
+      if (!quotaResult.ok) {
+        moodHistory.pop();
+        moodDates.pop();
+        await loadMoods(user.uid);
+        showToast(buildDailyLimitCountdownMessage(`You’ve reached today’s mood log limit (${MOOD_DAILY_LIMIT}/day)`));
+        updateMoodLimitUI();
+        return;
+      }
+      moodQuotaReserved = true;
     }
 
     try {
@@ -1034,7 +1052,7 @@ async function saveMood() {
       moodHistory.pop();
       moodDates.pop();
       await loadMoods(user.uid);
-      await rollbackDailyQuota(user.uid, "moodCount");
+      if (moodQuotaReserved) await rollbackDailyQuota(user.uid, "moodCount");
       notifyFirestoreError(err);
     }
   } catch (err) {
