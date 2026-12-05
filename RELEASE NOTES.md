@@ -1,3 +1,7 @@
 # Release Notes:
 
-- Fixed custom playlists disappearing after refresh. The app no longer deletes a saved playlist just because its ID matches the former default, and restores valid saved playlist IDs from Firebase.
+- Opening the playlist dialog now starts with a blank input, even when a custom playlist is saved.
+
+- A saved custom playlist now enables the Clear All Data button.
+
+- Clear All Data removes the saved playlist from Firebase, and the confirmation explains that it will be deleted.
