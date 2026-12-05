@@ -1,34 +1,17 @@
 # Release Notes:
 
-**Spotify playlists**
+**Quiet Hours changes stay put**
 
-- Press **Enter** in the custom playlist field to save, or use **Save playlist**.
+- Unsaved start and end times are now kept as a per-account draft, so leaving and returning to settings won’t discard them.
 
-- Custom selections are now cached per account and restored after signing out and back in. When cloud settings are missing or unavailable, Lumevine can restore the playlist from this device and sync it back when possible.
+- **Unsaved changes** remain visible until you save the time window.
 
-- A valid account setting takes priority. **Reset to default** and **Clear All Data** also clear the local cache.
+- Saving applies the new schedule and clears its draft. **Clear All Data** also removes it.
 
-**Quiet Hours and reminders**
+**Spotify playlist sync is now checked**
 
-- The Quiet Hours checkbox now immediately turns reminders’ quiet period on or off, with updated status in the UI.
+- Firebase is the source of truth for custom playlists; the device-only playlist fallback has been removed.
 
-- **Save time window** now saves only the selected start and end times. The status shows when a schedule change still needs saving.
+- After saving, Lumevine reads the playlist setting back from Firebase and confirms the saved ID before showing success.
 
-- Moved the “Manage quiet hours in Account → Personalization” hint to the reminder card’s existing help line.
-
-**Sign-in loading**
-
-- The sign-in screen is hidden before the dashboard loader appears.
-
-- The loader waits if the sign-in screen is still visible, preventing the two from overlapping.
-
-**Minimum Viable Day**
-
-- Replaced generic plans with more concrete options across all energy levels:
-  - **Low:** optional snacks or drinks, familiar entertainment, and comfortable ways to rest.
-
-  - **Some:** manageable activities such as completing one useful task, resetting part of home, or taking a short walk.
-
-  - **More:** a purposeful workout, focused progress on a priority, or a few practical errands.
-
-- Updated the FAQ to explain these options without saying the feature replaces the Weekly Snapshot card.
+- If the playlist can’t be loaded from Firebase, Lumevine now reports the problem rather than silently reverting to the default.
