@@ -1697,97 +1697,97 @@ function scheduleMinimumDayPlanReset(userId) {
 const MINIMUM_DAY_PLAN_TEMPLATES = {
   low: [
     {
-      id: "easy-start",
-      title: "An easy start",
-      duration: "15 min",
+      id: "comfort-show",
+      title: "Settle in with something comforting",
+      duration: "20 min",
       steps: [
-        { time: "3 min", text: "Get settled. Have a drink or snack if you need one, or simply sit somewhere comfortable." },
-        { time: "5 min", task: true, text: "Set a five-minute timer and do one small part of “{task}”. Stop when it rings.", noTaskText: "Pick one five-minute job—reply to a message, put a few things away, or start something you need." },
-        { time: "7 min", text: "Step away from the job. Rest, stretch, or do nothing for a few minutes." }
+        { time: "3 min", text: "Find a comfortable spot and bring a drink you enjoy. If you feel hungry, add an easy snack like fruit, toast, or yogurt." },
+        { time: "12 min", text: "Put on a familiar, comforting show or a light video, or choose something gentle to listen to. Let this be restful, not another thing to finish." },
+        { time: "5 min", text: "Stay with it, stretch, or keep resting. When you feel ready, you can decide what would help next." }
       ]
     },
     {
-      id: "clear-one-snag",
-      title: "Clear one small snag",
+      id: "easy-refreshment",
+      title: "A small, easy refresh",
       duration: "15 min",
       steps: [
-        { time: "2 min", text: "Check what truly needs attention today. Choose one item; let the rest wait if it can." },
-        { time: "8 min", task: true, text: "Do the next visible action on “{task}”—open it, gather what you need, or begin the first part.", noTaskText: "Handle one small admin job: send a reply, confirm a detail, or write down an appointment you need to make." },
-        { time: "5 min", text: "Leave yourself a note about what’s next, then close it for now." }
+        { time: "3 min", text: "Choose something easy to drink—water, tea, or juice. If food sounds good, pick a simple snack you already have." },
+        { time: "8 min", text: "Settle somewhere calm with a favorite song, a familiar episode, or a few pages of something light. Choose whichever feels easiest." },
+        { time: "4 min", text: "Take your time. You can have a little more, keep resting, or leave the next decision until later." }
       ]
     },
     {
-      id: "small-space-reset",
-      title: "Reset one small space",
-      duration: "15 min",
+      id: "soft-landing",
+      title: "Make the next few minutes softer",
+      duration: "20 min",
       steps: [
-        { time: "2 min", text: "Choose one small spot: your desk, bedside table, or the area around the sink." },
-        { time: "8 min", text: "Clear rubbish and put away only what belongs somewhere obvious. Leave the rest." },
-        { time: "5 min", text: "Stop when the timer ends. Sit down or get back to your day; this is enough." }
+        { time: "3 min", text: "Put on something comfortable or grab a blanket. Bring water or a warm drink if you would like one." },
+        { time: "12 min", text: "Choose a low-effort comfort: watch something familiar, listen to an audiobook or playlist, or simply rest with your eyes closed." },
+        { time: "5 min", text: "Check in with yourself. A snack, another drink, or more quiet time are all fine; there is no need to plan the whole day now." }
       ]
     }
   ],
   some: [
     {
       id: "task-sprint",
-      title: "A focused task sprint",
-      duration: "30 min",
+      title: "Finish one useful piece",
+      duration: "25 min",
       steps: [
-        { time: "3 min", text: "Choose one task and decide what “done for this session” means. Put your phone aside if you can." },
-        { time: "22 min", task: true, text: "Work on “{task}” until the timer ends. Aim to finish one part, not the whole thing.", noTaskText: "Work on one task already on your mind. Aim to finish one part, not the whole thing." },
-        { time: "5 min", text: "Save your work and write the next step so you can pick it up easily." }
+        { time: "3 min", text: "Pick one thing that would make today easier: answer a message, finish a small section of work, or take care of an appointment." },
+        { time: "17 min", task: true, text: "Work on “{task}”. Choose a visible finish line, like sending the reply or completing one section.", noTaskText: "Send one reply, complete one small work section, or book one appointment. Choose just one." },
+        { time: "5 min", text: "Save or send what you have. If it is unfinished, note the next step and let that be enough for now." }
       ]
     },
     {
       id: "everyday-reset",
-      title: "A practical home reset",
-      duration: "25 min",
+      title: "Make one part of home feel easier",
+      duration: "20 min",
       steps: [
-        { time: "3 min", text: "Choose one area to reset: dishes, laundry, or the surface you use most." },
-        { time: "17 min", text: "Work through that one area. For laundry, start a load; for dishes, wash or load what’s there; for a surface, clear and wipe it." },
-        { time: "5 min", text: "Put away the supplies and stop. Leave anything extra for another time." }
+        { time: "2 min", text: "Choose one: load the dishes, start a laundry cycle, or clear the surface you use most." },
+        { time: "13 min", text: "Do only that one job. You can wash the dishes you need, get one load going, or clear enough space to use the surface again." },
+        { time: "5 min", text: "Put away what you used and stop there. The rest can wait." }
       ]
     },
     {
       id: "out-and-about",
-      title: "Get out for a bit",
-      duration: "30 min",
+      title: "A short change of scene",
+      duration: "25 min",
       steps: [
-        { time: "5 min", text: "Choose a nearby destination or a simple errand, and grab what you need." },
-        { time: "20 min", text: "Walk somewhere nearby and back, or take care of one short errand if you have one." },
-        { time: "5 min", text: "Come back, get some water if you want, and decide what you’d like to do next." }
+        { time: "3 min", text: "Put on shoes and choose an easy nearby route, a quiet outdoor spot, or one quick errand you already need to do." },
+        { time: "17 min", text: "Take a relaxed walk, sit outside for a little while, or finish that one errand. Keep the pace comfortable." },
+        { time: "5 min", text: "Head back or settle in. Have a drink if you want, then choose whether to continue or call it done." }
       ]
     }
   ],
   more: [
     {
       id: "workout",
-      title: "A proper workout",
-      duration: "40 min",
+      title: "Move with a bit of purpose",
+      duration: "35 min",
       steps: [
-        { time: "5 min", text: "Warm up with an easy walk, gentle mobility, or movements you already know." },
-        { time: "25 min", text: "Do a workout that suits you: a brisk walk, a bodyweight circuit, cycling, or your usual routine. Choose a comfortable level and stop if something feels wrong." },
-        { time: "10 min", text: "Cool down, stretch if that feels good, and take a few minutes to recover." }
+        { time: "5 min", text: "Warm up with a brisk walk and a few easy shoulder, hip, and ankle movements." },
+        { time: "22 min", text: "Choose a route for a brisk walk, a short bodyweight circuit, a bike ride, or your usual workout. Keep the effort comfortable and stop if anything hurts." },
+        { time: "8 min", text: "Slow down, stretch only if it feels good, and have some water while you catch your breath." }
       ]
     },
     {
       id: "deep-work",
-      title: "Make a solid dent",
-      duration: "50 min",
+      title: "Make progress on one priority",
+      duration: "45 min",
       steps: [
-        { time: "5 min", text: "Pick one priority, open what you need, and silence distractions." },
-        { time: "35 min", task: true, text: "Give “{task}” one uninterrupted work block. Aim to complete a meaningful section.", noTaskText: "Choose a project you care about and use this block to complete one meaningful section." },
-        { time: "10 min", text: "Save or send what you finished. Write down the next step before switching tasks." }
+        { time: "5 min", text: "Choose one priority. Open the document, materials, or tools you need, and set aside distractions for this block." },
+        { time: "30 min", task: true, text: "Work on “{task}”. Aim for a clear milestone: draft one section, finish one problem, or prepare the next deliverable.", noTaskText: "Draft one section, finish one problem, or prepare a deliverable for a project that matters to you." },
+        { time: "10 min", text: "Save or send the result. Write down exactly where to restart next time, then take a proper pause." }
       ]
     },
     {
       id: "life-admin",
-      title: "Clear a few life-admin items",
-      duration: "45 min",
+      title: "Get a few practical things handled",
+      duration: "40 min",
       steps: [
-        { time: "5 min", text: "List a few small admin jobs and pick up to three: messages, booking, forms, or bills that are due." },
-        { time: "30 min", task: true, text: "Start with “{task}”, then handle another item only if there’s time.", noTaskText: "Work through your list one item at a time. Leave anything complicated for a separate session." },
-        { time: "10 min", text: "Check what’s actually finished, note any follow-up, and close the tabs." }
+        { time: "5 min", text: "Pick up to three specific jobs: reply to a message, book an appointment, pay a bill that is due, or sort one form." },
+        { time: "25 min", task: true, text: "Start with “{task}”. Finish it if it is short; otherwise, complete one concrete part and note what remains.", noTaskText: "Work through the small jobs you picked, one at a time. Leave anything complicated for another session." },
+        { time: "10 min", text: "Check what is finished, note any follow-up, and close the pages or messages you no longer need." }
       ]
     }
   ]

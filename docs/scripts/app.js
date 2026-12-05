@@ -2696,6 +2696,7 @@ async function clearAllAccountData() {
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "reminderQuietHours")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/reminderQuietHours` }));
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "aiMemory")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/aiMemory` }));
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "spotifyPlaylist"));
+    clearSpotifyPlaylistCache(user.uid);
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "startupUsage")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/startupUsage` }));
     await fsDeleteDoc(doc(db, "users", user.uid, "insights", "barGraphs")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/insights/barGraphs` }));
     await fsDeleteDoc(doc(db, "users", user.uid, "social", "profile")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/social/profile` }));
@@ -2914,6 +2915,13 @@ try {
           return;
         }
 
+        if (lastAuthenticatedUserId && lastAuthenticatedUserId !== user.uid) {
+          if (currentSpotifyPlaylistId !== DEFAULT_SPOTIFY_PLAYLIST_ID) {
+            cacheSpotifyPlaylistId(lastAuthenticatedUserId, currentSpotifyPlaylistId);
+          }
+          setSpotifyPlaylistId(DEFAULT_SPOTIFY_PLAYLIST_ID);
+        }
+        if (signInModal) signInModal.style.display = "none";
         showDashboardLoadingShell();
         if (user.emailVerified && !isGoogleProviderUser(user) && readPendingEmailSignup(user.email)) {
           try {
@@ -2951,6 +2959,12 @@ try {
       } else {
         hideDashboardLoadingShell();
         hideSplash();
+        if (
+          lastAuthenticatedUserId
+          && currentSpotifyPlaylistId !== DEFAULT_SPOTIFY_PLAYLIST_ID
+        ) {
+          cacheSpotifyPlaylistId(lastAuthenticatedUserId, currentSpotifyPlaylistId);
+        }
         authenticatedSessionInitializationUserId = "";
         authenticatedSessionInitializationPromise = null;
         if (lastAuthenticatedUserId) {
@@ -3867,6 +3881,13 @@ function scheduleDashboardLoadingShellDisplay() {
     || !splashRemovedAtMs
     || dashboardLoadingShellDelayTimer
   ) return;
+  if (signInModal && window.getComputedStyle(signInModal).display !== "none") {
+    dashboardLoadingShellDelayTimer = setTimeout(() => {
+      dashboardLoadingShellDelayTimer = null;
+      scheduleDashboardLoadingShellDisplay();
+    }, 50);
+    return;
+  }
   const delayMs = Math.max(
     0,
     splashRemovedAtMs + DASHBOARD_LOADING_AFTER_SPLASH_DELAY_MS - Date.now()
@@ -3874,6 +3895,10 @@ function scheduleDashboardLoadingShellDisplay() {
   dashboardLoadingShellDelayTimer = setTimeout(() => {
     dashboardLoadingShellDelayTimer = null;
     if (!dashboardLoadingShellRequested || !dashboard.classList.contains("preload-shell")) return;
+    if (signInModal && window.getComputedStyle(signInModal).display !== "none") {
+      scheduleDashboardLoadingShellDisplay();
+      return;
+    }
     dashboard.style.display = "grid";
     syncDashboardLoadingMessage();
   }, delayMs);
@@ -3885,6 +3910,11 @@ function showDashboardLoadingShell() {
   resetDashboardLoadingProgress();
   dashboard.classList.add("preload-shell");
   if (accountBtn) accountBtn.style.display = "none";
+  if (signInModal && window.getComputedStyle(signInModal).display !== "none") {
+    dashboard.style.display = "none";
+    scheduleDashboardLoadingShellDisplay();
+    return;
+  }
   if (
     !splashRemovedAtMs
     || Date.now() < splashRemovedAtMs + DASHBOARD_LOADING_AFTER_SPLASH_DELAY_MS
@@ -15538,97 +15568,97 @@ function scheduleMinimumDayPlanReset(userId) {
 const MINIMUM_DAY_PLAN_TEMPLATES = {
   low: [
     {
-      id: "easy-start",
-      title: "An easy start",
-      duration: "15 min",
+      id: "comfort-show",
+      title: "Settle in with something comforting",
+      duration: "20 min",
       steps: [
-        { time: "3 min", text: "Get settled. Have a drink or snack if you need one, or simply sit somewhere comfortable." },
-        { time: "5 min", task: true, text: "Set a five-minute timer and do one small part of “{task}”. Stop when it rings.", noTaskText: "Pick one five-minute job—reply to a message, put a few things away, or start something you need." },
-        { time: "7 min", text: "Step away from the job. Rest, stretch, or do nothing for a few minutes." }
+        { time: "3 min", text: "Find a comfortable spot and bring a drink you enjoy. If you feel hungry, add an easy snack like fruit, toast, or yogurt." },
+        { time: "12 min", text: "Put on a familiar, comforting show or a light video, or choose something gentle to listen to. Let this be restful, not another thing to finish." },
+        { time: "5 min", text: "Stay with it, stretch, or keep resting. When you feel ready, you can decide what would help next." }
       ]
     },
     {
-      id: "clear-one-snag",
-      title: "Clear one small snag",
+      id: "easy-refreshment",
+      title: "A small, easy refresh",
       duration: "15 min",
       steps: [
-        { time: "2 min", text: "Check what truly needs attention today. Choose one item; let the rest wait if it can." },
-        { time: "8 min", task: true, text: "Do the next visible action on “{task}”—open it, gather what you need, or begin the first part.", noTaskText: "Handle one small admin job: send a reply, confirm a detail, or write down an appointment you need to make." },
-        { time: "5 min", text: "Leave yourself a note about what’s next, then close it for now." }
+        { time: "3 min", text: "Choose something easy to drink—water, tea, or juice. If food sounds good, pick a simple snack you already have." },
+        { time: "8 min", text: "Settle somewhere calm with a favorite song, a familiar episode, or a few pages of something light. Choose whichever feels easiest." },
+        { time: "4 min", text: "Take your time. You can have a little more, keep resting, or leave the next decision until later." }
       ]
     },
     {
-      id: "small-space-reset",
-      title: "Reset one small space",
-      duration: "15 min",
+      id: "soft-landing",
+      title: "Make the next few minutes softer",
+      duration: "20 min",
       steps: [
-        { time: "2 min", text: "Choose one small spot: your desk, bedside table, or the area around the sink." },
-        { time: "8 min", text: "Clear rubbish and put away only what belongs somewhere obvious. Leave the rest." },
-        { time: "5 min", text: "Stop when the timer ends. Sit down or get back to your day; this is enough." }
+        { time: "3 min", text: "Put on something comfortable or grab a blanket. Bring water or a warm drink if you would like one." },
+        { time: "12 min", text: "Choose a low-effort comfort: watch something familiar, listen to an audiobook or playlist, or simply rest with your eyes closed." },
+        { time: "5 min", text: "Check in with yourself. A snack, another drink, or more quiet time are all fine; there is no need to plan the whole day now." }
       ]
     }
   ],
   some: [
     {
       id: "task-sprint",
-      title: "A focused task sprint",
-      duration: "30 min",
+      title: "Finish one useful piece",
+      duration: "25 min",
       steps: [
-        { time: "3 min", text: "Choose one task and decide what “done for this session” means. Put your phone aside if you can." },
-        { time: "22 min", task: true, text: "Work on “{task}” until the timer ends. Aim to finish one part, not the whole thing.", noTaskText: "Work on one task already on your mind. Aim to finish one part, not the whole thing." },
-        { time: "5 min", text: "Save your work and write the next step so you can pick it up easily." }
+        { time: "3 min", text: "Pick one thing that would make today easier: answer a message, finish a small section of work, or take care of an appointment." },
+        { time: "17 min", task: true, text: "Work on “{task}”. Choose a visible finish line, like sending the reply or completing one section.", noTaskText: "Send one reply, complete one small work section, or book one appointment. Choose just one." },
+        { time: "5 min", text: "Save or send what you have. If it is unfinished, note the next step and let that be enough for now." }
       ]
     },
     {
       id: "everyday-reset",
-      title: "A practical home reset",
-      duration: "25 min",
+      title: "Make one part of home feel easier",
+      duration: "20 min",
       steps: [
-        { time: "3 min", text: "Choose one area to reset: dishes, laundry, or the surface you use most." },
-        { time: "17 min", text: "Work through that one area. For laundry, start a load; for dishes, wash or load what’s there; for a surface, clear and wipe it." },
-        { time: "5 min", text: "Put away the supplies and stop. Leave anything extra for another time." }
+        { time: "2 min", text: "Choose one: load the dishes, start a laundry cycle, or clear the surface you use most." },
+        { time: "13 min", text: "Do only that one job. You can wash the dishes you need, get one load going, or clear enough space to use the surface again." },
+        { time: "5 min", text: "Put away what you used and stop there. The rest can wait." }
       ]
     },
     {
       id: "out-and-about",
-      title: "Get out for a bit",
-      duration: "30 min",
+      title: "A short change of scene",
+      duration: "25 min",
       steps: [
-        { time: "5 min", text: "Choose a nearby destination or a simple errand, and grab what you need." },
-        { time: "20 min", text: "Walk somewhere nearby and back, or take care of one short errand if you have one." },
-        { time: "5 min", text: "Come back, get some water if you want, and decide what you’d like to do next." }
+        { time: "3 min", text: "Put on shoes and choose an easy nearby route, a quiet outdoor spot, or one quick errand you already need to do." },
+        { time: "17 min", text: "Take a relaxed walk, sit outside for a little while, or finish that one errand. Keep the pace comfortable." },
+        { time: "5 min", text: "Head back or settle in. Have a drink if you want, then choose whether to continue or call it done." }
       ]
     }
   ],
   more: [
     {
       id: "workout",
-      title: "A proper workout",
-      duration: "40 min",
+      title: "Move with a bit of purpose",
+      duration: "35 min",
       steps: [
-        { time: "5 min", text: "Warm up with an easy walk, gentle mobility, or movements you already know." },
-        { time: "25 min", text: "Do a workout that suits you: a brisk walk, a bodyweight circuit, cycling, or your usual routine. Choose a comfortable level and stop if something feels wrong." },
-        { time: "10 min", text: "Cool down, stretch if that feels good, and take a few minutes to recover." }
+        { time: "5 min", text: "Warm up with a brisk walk and a few easy shoulder, hip, and ankle movements." },
+        { time: "22 min", text: "Choose a route for a brisk walk, a short bodyweight circuit, a bike ride, or your usual workout. Keep the effort comfortable and stop if anything hurts." },
+        { time: "8 min", text: "Slow down, stretch only if it feels good, and have some water while you catch your breath." }
       ]
     },
     {
       id: "deep-work",
-      title: "Make a solid dent",
-      duration: "50 min",
+      title: "Make progress on one priority",
+      duration: "45 min",
       steps: [
-        { time: "5 min", text: "Pick one priority, open what you need, and silence distractions." },
-        { time: "35 min", task: true, text: "Give “{task}” one uninterrupted work block. Aim to complete a meaningful section.", noTaskText: "Choose a project you care about and use this block to complete one meaningful section." },
-        { time: "10 min", text: "Save or send what you finished. Write down the next step before switching tasks." }
+        { time: "5 min", text: "Choose one priority. Open the document, materials, or tools you need, and set aside distractions for this block." },
+        { time: "30 min", task: true, text: "Work on “{task}”. Aim for a clear milestone: draft one section, finish one problem, or prepare the next deliverable.", noTaskText: "Draft one section, finish one problem, or prepare a deliverable for a project that matters to you." },
+        { time: "10 min", text: "Save or send the result. Write down exactly where to restart next time, then take a proper pause." }
       ]
     },
     {
       id: "life-admin",
-      title: "Clear a few life-admin items",
-      duration: "45 min",
+      title: "Get a few practical things handled",
+      duration: "40 min",
       steps: [
-        { time: "5 min", text: "List a few small admin jobs and pick up to three: messages, booking, forms, or bills that are due." },
-        { time: "30 min", task: true, text: "Start with “{task}”, then handle another item only if there’s time.", noTaskText: "Work through your list one item at a time. Leave anything complicated for a separate session." },
-        { time: "10 min", text: "Check what’s actually finished, note any follow-up, and close the tabs." }
+        { time: "5 min", text: "Pick up to three specific jobs: reply to a message, book an appointment, pay a bill that is due, or sort one form." },
+        { time: "25 min", task: true, text: "Start with “{task}”. Finish it if it is short; otherwise, complete one concrete part and note what remains.", noTaskText: "Work through the small jobs you picked, one at a time. Leave anything complicated for another session." },
+        { time: "10 min", text: "Check what is finished, note any follow-up, and close the pages or messages you no longer need." }
       ]
     }
   ]
@@ -24178,16 +24208,27 @@ function formatReminderClock(date) {
   return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-function renderReminderQuietHoursStatus() {
+function renderReminderQuietHoursStatus(syncTimeInputs = true, statusOverride = "") {
   const enabledInput = document.getElementById("reminderQuietHoursEnabled");
   const status = document.getElementById("reminderQuietHoursStatus");
   if (enabledInput) enabledInput.checked = reminderQuietHours.enabled;
-  setReminderQuietTimeValue("Start", reminderQuietHours.startTime);
-  setReminderQuietTimeValue("End", reminderQuietHours.endTime);
+  if (syncTimeInputs) {
+    setReminderQuietTimeValue("Start", reminderQuietHours.startTime);
+    setReminderQuietTimeValue("End", reminderQuietHours.endTime);
+  }
   if (status) {
-    status.textContent = reminderQuietHours.enabled
+    const currentStartTime = getReminderQuietTimeValue("Start");
+    const currentEndTime = getReminderQuietTimeValue("End");
+    const hasUnsavedTimeChanges = currentStartTime !== reminderQuietHours.startTime
+      || currentEndTime !== reminderQuietHours.endTime;
+    const savedStatus = reminderQuietHours.enabled
       ? `Quiet hours are on daily from ${reminderQuietHours.startTime} to ${reminderQuietHours.endTime}. Due reminders will wait until they end.`
       : "Quiet hours are off. You can still snooze a reminder for 10 minutes.";
+    status.textContent = statusOverride || (
+      hasUnsavedTimeChanges
+        ? `${savedStatus} Save the time window to apply your changes.`
+        : savedStatus
+    );
   }
 }
 
@@ -24212,37 +24253,90 @@ async function loadReminderQuietHours(userId) {
   }
 }
 
+async function setReminderQuietHoursEnabled(enabled) {
+  const user = auth.currentUser;
+  if (!user) {
+    renderReminderQuietHoursStatus(false);
+    showToast("Please sign in to change Quiet Hours.");
+    return;
+  }
+  if (enabled && reminderQuietHours.startTime === reminderQuietHours.endTime) {
+    renderReminderQuietHoursStatus(false, "Choose two different times before enabling Quiet Hours.");
+    return;
+  }
+
+  const previousEnabled = reminderQuietHours.enabled;
+  const nextEnabled = enabled === true;
+  reminderQuietHours = { ...reminderQuietHours, enabled: nextEnabled };
+  const enabledInput = document.getElementById("reminderQuietHoursEnabled");
+  if (enabledInput) enabledInput.disabled = true;
+  renderReminderQuietHoursStatus(
+    false,
+    `Quiet hours turned ${nextEnabled ? "on" : "off"}. Saving…`
+  );
+  reminderScheduleReconciliations.forEach((reconcile) => reconcile());
+  try {
+    await fsSetDoc(
+      doc(db, "users", user.uid, "settings", "reminderQuietHours"),
+      { enabled: nextEnabled, updatedAt: serverTimestamp() },
+      "reminderQuietHours",
+      { merge: true }
+    );
+    if (auth.currentUser?.uid === user.uid) renderReminderQuietHoursStatus(false);
+  } catch (err) {
+    if (auth.currentUser?.uid === user.uid) {
+      reminderQuietHours = { ...reminderQuietHours, enabled: previousEnabled };
+      renderReminderQuietHoursStatus(false, "Could not update Quiet Hours. Your previous setting was restored.");
+      reminderScheduleReconciliations.forEach((reconcile) => reconcile());
+      notifyFirestoreError(err);
+    }
+  } finally {
+    if (enabledInput) enabledInput.disabled = false;
+  }
+}
+
 async function saveReminderQuietHours() {
   const user = auth.currentUser;
   if (!user) {
     showToast("Please sign in first.");
     return;
   }
-  const enabled = document.getElementById("reminderQuietHoursEnabled")?.checked === true;
   const startTime = getReminderQuietTimeValue("Start");
   const endTime = getReminderQuietTimeValue("End");
-  const status = document.getElementById("reminderQuietHoursStatus");
   if (!isValidReminderQuietTime(startTime) || !isValidReminderQuietTime(endTime) || startTime === endTime) {
-    if (status) status.textContent = "Choose two different times in 24-hour HH:MM format.";
+    renderReminderQuietHoursStatus(false, "Choose two different times in 24-hour HH:MM format.");
     return;
   }
 
-  const nextSettings = { enabled, startTime, endTime };
+  renderReminderQuietHoursStatus(false, "Saving the quiet-hours time window…");
   try {
     await fsSetDoc(
       doc(db, "users", user.uid, "settings", "reminderQuietHours"),
-      { ...nextSettings, updatedAt: serverTimestamp() },
+      { startTime, endTime, updatedAt: serverTimestamp() },
       "reminderQuietHours",
       { merge: true }
     );
     if (auth.currentUser?.uid !== user.uid) return;
-    reminderQuietHours = nextSettings;
+    reminderQuietHours = { ...reminderQuietHours, startTime, endTime };
     renderReminderQuietHoursStatus();
     reminderScheduleReconciliations.forEach((reconcile) => reconcile());
   } catch (err) {
-    notifyFirestoreError(err);
+    if (auth.currentUser?.uid === user.uid) {
+      renderReminderQuietHoursStatus(false, "Could not save the time window. Your previous schedule is still active.");
+      notifyFirestoreError(err);
+    }
   }
 }
+
+document.getElementById("reminderQuietHoursEnabled")?.addEventListener("change", (event) => {
+  void setReminderQuietHoursEnabled(event.currentTarget.checked);
+});
+
+["Start", "End"].forEach((period) => {
+  document.getElementById(`reminderQuietHours${period}Time`)?.addEventListener("input", () => {
+    renderReminderQuietHoursStatus(false);
+  });
+});
 
 function getReminderSortMs(entry) {
   const createdMs = toDateSafe(entry?.createdAt)?.getTime?.()
@@ -24986,9 +25080,12 @@ function updateSpotifyPlaylistUI() {
   }
 }
 
-function setSpotifyPlaylistId(playlistId) {
+function setSpotifyPlaylistId(playlistId, userId = auth.currentUser?.uid || "") {
   currentSpotifyPlaylistId = String(playlistId || DEFAULT_SPOTIFY_PLAYLIST_ID).trim()
     || DEFAULT_SPOTIFY_PLAYLIST_ID;
+  if (currentSpotifyPlaylistId !== DEFAULT_SPOTIFY_PLAYLIST_ID && userId) {
+    cacheSpotifyPlaylistId(userId, currentSpotifyPlaylistId);
+  }
   const frame = document.getElementById("wellnessMusicFrame");
   if (frame) frame.src = getSpotifyPlaylistEmbedUrl(currentSpotifyPlaylistId);
   updateSpotifyPlaylistUI();
@@ -25020,6 +25117,59 @@ function setSpotifyPlaylistError(message = "") {
   error.style.display = message ? "block" : "none";
 }
 
+function getSpotifyPlaylistCacheKey(userId) {
+  return `lumevine_spotify_playlist_${String(userId || "").trim()}`;
+}
+
+function getCachedSpotifyPlaylistId(userId) {
+  if (!userId) return "";
+  try {
+    const playlistId = parseSpotifyPlaylistId(localStorage.getItem(getSpotifyPlaylistCacheKey(userId)));
+    return playlistId && playlistId !== DEFAULT_SPOTIFY_PLAYLIST_ID ? playlistId : "";
+  } catch (err) {
+    structuredLog("warn", "spotify.playlist.cache.read", err?.message || String(err), { userId });
+    return "";
+  }
+}
+
+function cacheSpotifyPlaylistId(userId, playlistId) {
+  if (!userId) return;
+  const parsedPlaylistId = parseSpotifyPlaylistId(playlistId);
+  if (!parsedPlaylistId || parsedPlaylistId === DEFAULT_SPOTIFY_PLAYLIST_ID) return;
+  try {
+    localStorage.setItem(getSpotifyPlaylistCacheKey(userId), parsedPlaylistId);
+  } catch (err) {
+    structuredLog("warn", "spotify.playlist.cache.write", err?.message || String(err), { userId });
+  }
+}
+
+function clearSpotifyPlaylistCache(userId) {
+  if (!userId) return;
+  try {
+    localStorage.removeItem(getSpotifyPlaylistCacheKey(userId));
+  } catch (err) {
+    structuredLog("warn", "spotify.playlist.cache.clear", err?.message || String(err), { userId });
+  }
+}
+
+async function restoreCachedSpotifyPlaylist(userId, requestSequence) {
+  const playlistId = getCachedSpotifyPlaylistId(userId);
+  if (
+    !playlistId
+    || requestSequence !== spotifyPlaylistLoadSequence
+    || auth.currentUser?.uid !== userId
+  ) return false;
+
+  setSpotifyPlaylistId(playlistId, userId);
+  await fsSetDoc(
+    doc(db, "users", userId, "settings", "spotifyPlaylist"),
+    { playlistId, updatedAt: serverTimestamp() },
+    "spotifyPlaylist",
+    { merge: true }
+  );
+  return true;
+}
+
 async function loadSpotifyPlaylist(userId) {
   const safeUserId = String(userId || "").trim();
   if (!safeUserId) return;
@@ -25039,7 +25189,10 @@ async function loadSpotifyPlaylist(userId) {
       requestSequence !== spotifyPlaylistLoadSequence
       || auth.currentUser?.uid !== safeUserId
     ) return;
-    if (!setting.exists) return;
+    if (!setting.exists) {
+      await restoreCachedSpotifyPlaylist(safeUserId, requestSequence);
+      return;
+    }
 
     const playlistId = parseSpotifyPlaylistId(setting.data?.playlistId);
     if (playlistId === LEGACY_DEFAULT_SPOTIFY_PLAYLIST_ID) {
@@ -25049,16 +25202,25 @@ async function loadSpotifyPlaylist(userId) {
         || auth.currentUser?.uid !== safeUserId
       ) return;
       structuredLog("info", "spotify.playlist.legacy_default_removed", "Removed the retired default playlist override", { userId: safeUserId });
+      await restoreCachedSpotifyPlaylist(safeUserId, requestSequence);
       return;
     }
     if (!playlistId) {
       structuredLog("warn", "spotify.playlist.invalid_saved_value", "Saved playlist setting is not a valid Spotify playlist ID", { userId: safeUserId });
+      if (await restoreCachedSpotifyPlaylist(safeUserId, requestSequence)) return;
       showToast("Your saved Spotify playlist could not be opened. Check the playlist link and save it again.");
       return;
     }
-    setSpotifyPlaylistId(playlistId);
+    if (playlistId === DEFAULT_SPOTIFY_PLAYLIST_ID) clearSpotifyPlaylistCache(safeUserId);
+    setSpotifyPlaylistId(playlistId, safeUserId);
   } catch (err) {
     if (requestSequence !== spotifyPlaylistLoadSequence || auth.currentUser?.uid !== safeUserId) return;
+    const cachedPlaylistId = getCachedSpotifyPlaylistId(safeUserId);
+    if (cachedPlaylistId) {
+      setSpotifyPlaylistId(cachedPlaylistId, safeUserId);
+      structuredLog("warn", "spotify.playlist.cache_fallback", "Loaded the saved playlist from this device because account sync was unavailable", { userId: safeUserId });
+      return;
+    }
     structuredLog("warn", "spotify.playlist.load", err?.message || String(err), { userId: safeUserId });
   }
 }
@@ -25124,7 +25286,8 @@ async function saveSpotifyPlaylist() {
       updatedAt: serverTimestamp()
     }, "spotifyPlaylist", { merge: true });
     if (auth.currentUser?.uid !== user.uid) return;
-    setSpotifyPlaylistId(playlistId);
+    if (playlistId === DEFAULT_SPOTIFY_PLAYLIST_ID) clearSpotifyPlaylistCache(user.uid);
+    setSpotifyPlaylistId(playlistId, user.uid);
     closeSpotifyPlaylistModal(null, true);
     showToast("Your Spotify playlist is saved to your account.");
   } catch (err) {
@@ -25141,6 +25304,12 @@ async function saveSpotifyPlaylist() {
     updateSpotifyPlaylistUI();
   }
 }
+
+document.getElementById("spotifyPlaylistInput")?.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  void saveSpotifyPlaylist();
+});
 
 async function resetSpotifyPlaylist() {
   if (spotifyPlaylistSaveInFlight) return;
@@ -25160,6 +25329,7 @@ async function resetSpotifyPlaylist() {
   try {
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "spotifyPlaylist"));
     if (auth.currentUser?.uid !== user.uid) return;
+    clearSpotifyPlaylistCache(user.uid);
     setSpotifyPlaylistId(DEFAULT_SPOTIFY_PLAYLIST_ID);
     showToast("Your playlist was reset to Lumevine’s default.");
   } catch (err) {
@@ -27977,6 +28147,7 @@ async function applyImportPayloadToCurrentUser(user, payload) {
   await Promise.all(EXPORT_TARGET_COLLECTIONS.map((name) => clearUserCollection(user.uid, name)));
   await deleteDoc(doc(db, "users", user.uid, "settings", "water")).catch((err) => structuredLog('warn', 'import.delete.water', err?.message || String(err)));
   await deleteDoc(doc(db, "users", user.uid, "settings", "spotifyPlaylist"));
+  clearSpotifyPlaylistCache(user.uid);
   await deleteDoc(doc(db, "users", user.uid, "settings", "sleep")).catch((err) => structuredLog('warn', 'import.delete.sleep', err?.message || String(err)));
   await deleteDoc(doc(db, "users", user.uid, "settings", "dailyChallenge")).catch((err) => structuredLog('warn', 'import.delete.challenge', err?.message || String(err)));
   await deleteDoc(doc(db, "users", user.uid, "settings", "weeklyTargets")).catch((err) => structuredLog('warn', 'import.delete.weekly', err?.message || String(err)));
@@ -28004,6 +28175,7 @@ async function applyImportPayloadToCurrentUser(user, payload) {
       playlistId: importedSpotifyPlaylistId,
       updatedAt: normalizeExportTime(payload.spotifyPlaylist?.updatedAt) || serverTimestamp()
     }, { merge: true });
+    cacheSpotifyPlaylistId(user.uid, importedSpotifyPlaylistId);
   }
 
   const moods = Array.isArray(payload.moods) ? payload.moods : [];

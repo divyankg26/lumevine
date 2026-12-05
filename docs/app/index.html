@@ -273,7 +273,7 @@
           </label>
         </div>
       </div>
-      <button type="button" class="reminder-quiet-save" onclick="saveReminderQuietHours()">Save quiet hours</button>
+      <button type="button" class="reminder-quiet-save" onclick="saveReminderQuietHours()">Save time window</button>
       <p id="reminderQuietHoursStatus" class="reset-hint reminder-quiet-status" role="status" aria-live="polite"></p>
     </div>
     <div class="account-transfer-box">
@@ -660,7 +660,6 @@
 <div class="card scroll-card">
 <h2>⏰ Gentle Reminders</h2>
 <p class="micro-tip">Set a kind, specific reminder for something you would like to remember.</p>
-<p class="micro-tip">Manage quiet hours in Account → Personalization.</p>
 <div class="input-group">
 <input id="reminderText" placeholder="A gentle reminder">
 <input type="number" id="reminderMinutes" placeholder="In how long?" min="1" step="1">
@@ -674,7 +673,7 @@
 </select>
 <button id="reminderSetBtn" onclick="addReminder()">Set</button>
 </div>
-<p class="reset-hint">Reminders stay active until they are completed or cleared.</p>
+<p class="reset-hint">Manage quiet hours in Account → Personalization.</p>
 <p id="reminderLimitError" class="limit-note"></p>
 <ul id="reminders"></ul>
 </div>
@@ -1014,6 +1013,6 @@
     if (terms && legalTerms) legalTerms.innerHTML = terms.innerHTML;
   })();
 </script>
-<script src="../scripts/app.js?v=20261205-4"></script>
+<script src="../scripts/app.js?v=20261205-7"></script>
 </body>
 </html>

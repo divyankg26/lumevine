@@ -2696,6 +2696,7 @@ async function clearAllAccountData() {
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "reminderQuietHours")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/reminderQuietHours` }));
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "aiMemory")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/aiMemory` }));
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "spotifyPlaylist"));
+    clearSpotifyPlaylistCache(user.uid);
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "startupUsage")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/startupUsage` }));
     await fsDeleteDoc(doc(db, "users", user.uid, "insights", "barGraphs")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/insights/barGraphs` }));
     await fsDeleteDoc(doc(db, "users", user.uid, "social", "profile")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/social/profile` }));
@@ -2914,6 +2915,13 @@ try {
           return;
         }
 
+        if (lastAuthenticatedUserId && lastAuthenticatedUserId !== user.uid) {
+          if (currentSpotifyPlaylistId !== DEFAULT_SPOTIFY_PLAYLIST_ID) {
+            cacheSpotifyPlaylistId(lastAuthenticatedUserId, currentSpotifyPlaylistId);
+          }
+          setSpotifyPlaylistId(DEFAULT_SPOTIFY_PLAYLIST_ID);
+        }
+        if (signInModal) signInModal.style.display = "none";
         showDashboardLoadingShell();
         if (user.emailVerified && !isGoogleProviderUser(user) && readPendingEmailSignup(user.email)) {
           try {
@@ -2951,6 +2959,12 @@ try {
       } else {
         hideDashboardLoadingShell();
         hideSplash();
+        if (
+          lastAuthenticatedUserId
+          && currentSpotifyPlaylistId !== DEFAULT_SPOTIFY_PLAYLIST_ID
+        ) {
+          cacheSpotifyPlaylistId(lastAuthenticatedUserId, currentSpotifyPlaylistId);
+        }
         authenticatedSessionInitializationUserId = "";
         authenticatedSessionInitializationPromise = null;
         if (lastAuthenticatedUserId) {
@@ -3867,6 +3881,13 @@ function scheduleDashboardLoadingShellDisplay() {
     || !splashRemovedAtMs
     || dashboardLoadingShellDelayTimer
   ) return;
+  if (signInModal && window.getComputedStyle(signInModal).display !== "none") {
+    dashboardLoadingShellDelayTimer = setTimeout(() => {
+      dashboardLoadingShellDelayTimer = null;
+      scheduleDashboardLoadingShellDisplay();
+    }, 50);
+    return;
+  }
   const delayMs = Math.max(
     0,
     splashRemovedAtMs + DASHBOARD_LOADING_AFTER_SPLASH_DELAY_MS - Date.now()
@@ -3874,6 +3895,10 @@ function scheduleDashboardLoadingShellDisplay() {
   dashboardLoadingShellDelayTimer = setTimeout(() => {
     dashboardLoadingShellDelayTimer = null;
     if (!dashboardLoadingShellRequested || !dashboard.classList.contains("preload-shell")) return;
+    if (signInModal && window.getComputedStyle(signInModal).display !== "none") {
+      scheduleDashboardLoadingShellDisplay();
+      return;
+    }
     dashboard.style.display = "grid";
     syncDashboardLoadingMessage();
   }, delayMs);
@@ -3885,6 +3910,11 @@ function showDashboardLoadingShell() {
   resetDashboardLoadingProgress();
   dashboard.classList.add("preload-shell");
   if (accountBtn) accountBtn.style.display = "none";
+  if (signInModal && window.getComputedStyle(signInModal).display !== "none") {
+    dashboard.style.display = "none";
+    scheduleDashboardLoadingShellDisplay();
+    return;
+  }
   if (
     !splashRemovedAtMs
     || Date.now() < splashRemovedAtMs + DASHBOARD_LOADING_AFTER_SPLASH_DELAY_MS
