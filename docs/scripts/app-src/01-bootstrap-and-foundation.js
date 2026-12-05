@@ -1899,6 +1899,7 @@ function toggleAccountPanel() {
 
 function closeAccountPanel() {
   if (!accountPanel || !accountOverlay) return;
+  if (accountPanel.style.display === "block") discardReminderQuietHoursDraft();
   accountPanel.style.display = "none";
   accountOverlay.style.display = "none";
   accountPanel.scrollTop = 0;

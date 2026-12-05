@@ -131,6 +131,15 @@ function clearReminderQuietHoursDraft(userId) {
   }
 }
 
+function discardReminderQuietHoursDraft() {
+  const userId = auth.currentUser?.uid;
+  if (!userId) return;
+  clearReminderQuietHoursDraft(userId);
+  setReminderQuietTimeValue("Start", reminderQuietHours.startTime);
+  setReminderQuietTimeValue("End", reminderQuietHours.endTime);
+  renderReminderQuietHoursStatus();
+}
+
 async function loadReminderQuietHours(userId) {
   reminderQuietHours = { enabled: false, startTime: "22:00", endTime: "08:00" };
   renderReminderQuietHoursStatus();

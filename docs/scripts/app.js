@@ -1899,6 +1899,7 @@ function toggleAccountPanel() {
 
 function closeAccountPanel() {
   if (!accountPanel || !accountOverlay) return;
+  if (accountPanel.style.display === "block") discardReminderQuietHoursDraft();
   accountPanel.style.display = "none";
   accountOverlay.style.display = "none";
   accountPanel.scrollTop = 0;
@@ -24267,6 +24268,15 @@ function clearReminderQuietHoursDraft(userId) {
   } catch (err) {
     structuredLog("warn", "reminders.quiet_hours.draft.clear", err?.message || String(err), { userId });
   }
+}
+
+function discardReminderQuietHoursDraft() {
+  const userId = auth.currentUser?.uid;
+  if (!userId) return;
+  clearReminderQuietHoursDraft(userId);
+  setReminderQuietTimeValue("Start", reminderQuietHours.startTime);
+  setReminderQuietTimeValue("End", reminderQuietHours.endTime);
+  renderReminderQuietHoursStatus();
 }
 
 async function loadReminderQuietHours(userId) {
