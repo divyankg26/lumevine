@@ -1396,6 +1396,19 @@ function cleanLocalAiContext(value, maxLength = 500) {
     .slice(0, maxLength);
 }
 
+function isSimpleLocalAiGreeting(input) {
+  return /^(?:hi|hello|hey|yo|hola|hiya|howdy|greetings)(?:\s+there)?[.!?]*$/i.test(String(input || "").trim());
+}
+
+function cleanLocalAiGreetingResponse(input, response) {
+  const cleanResponse = String(response || "");
+  if (!isSimpleLocalAiGreeting(input)) return cleanResponse;
+  return cleanResponse
+    .replace(/(?:^|\s+)what(?:['’]s| is)\s+new\s+in\s+(?:(?:the\s+)?app|(?:your\s+)?(?:daily\s+)?routine)\b[\s\S]*$/i, "")
+    .replace(/[,\s;:]+$/, "")
+    .trim();
+}
+
 const LOCAL_AI_CONTEXT_STOP_WORDS = new Set(
   "a about after again all also am an and any are as at be because been before being but by can could did do does doing for from get give go had has have having he her here him his how i if in into is it its just let like make may me might more most my of on one or our out please same say she should so some tell than that the their them then there these they this those through to up us use was we were what when where which who why will with would you your okay ok yeah yes yep no nope thing things item items stuff option options first second next another continue elaborating elaborate explain help helpful support advice suggest suggestion suggestions recommend recommendations think want wants wanted need needs looking look find idea ideas best good great try trying daily today wellness routine activities activity step steps personal answer question relevant related start feel feeling comfortable choice choose"
     .split(" ")
@@ -1497,6 +1510,9 @@ function buildLocalAiMessages(input) {
   const context = contextLines.join("\n");
   const systemInstructions = [
       "You are Lumevine's on-device AI Companion. Answer the user's latest message naturally, directly, and helpfully.",
+      ...(isSimpleLocalAiGreeting(query)
+        ? ["For a greeting-only message, reply like a normal friendly conversation: a brief greeting and, if natural, one question about the person. Do not introduce the product or its features."]
+        : []),
       "You do not have access to saved AI Memory or the user's account/display name. Do not claim to know those details unless the user includes them in the current message or relevant recent conversation.",
       "Do not paraphrase or repeat the user's message as filler. Never use phrases such as 'In other words' or 'To say it a little differently'.",
       "Understand short follow-ups using recent conversation, including a selection like 'a random challenge', 'joke', or 'challenge'.",
@@ -1560,6 +1576,7 @@ async function generateLocalAiResponse(input) {
       /^\s*(?:in other words|to say it (?:a little )?differently|to put it another way|put another way|said differently|to rephrase|in simpler terms)\b[^.!?]*[.!?]?\s*/i,
       ""
     ).trim();
+    response = cleanLocalAiGreetingResponse(input, response);
     if (!response || normalizeLocalIntentText(response) === normalizeLocalIntentText(input)) return "";
     return response;
   } catch (error) {
