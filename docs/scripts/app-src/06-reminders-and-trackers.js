@@ -61,7 +61,7 @@ function formatReminderClock(date) {
   return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-function renderReminderQuietHoursStatus(syncTimeInputs = true, statusOverride = "") {
+function renderReminderQuietHoursStatus(syncTimeInputs = true, statusOverride = "", statusState = "") {
   const enabledInput = document.getElementById("reminderQuietHoursEnabled");
   const status = document.getElementById("reminderQuietHoursStatus");
   if (enabledInput) enabledInput.checked = reminderQuietHours.enabled;
@@ -74,14 +74,60 @@ function renderReminderQuietHoursStatus(syncTimeInputs = true, statusOverride = 
     const currentEndTime = getReminderQuietTimeValue("End");
     const hasUnsavedTimeChanges = currentStartTime !== reminderQuietHours.startTime
       || currentEndTime !== reminderQuietHours.endTime;
-    const savedStatus = reminderQuietHours.enabled
-      ? `Quiet hours are on daily from ${reminderQuietHours.startTime} to ${reminderQuietHours.endTime}. Due reminders will wait until they end.`
-      : "Quiet hours are off. You can still snooze a reminder for 10 minutes.";
+    const state = statusState || (statusOverride ? "error" : hasUnsavedTimeChanges ? "unsaved" : "saved");
+    status.dataset.state = state;
     status.textContent = statusOverride || (
       hasUnsavedTimeChanges
-        ? `${savedStatus} Save the time window to apply your changes.`
-        : savedStatus
+        ? "Unsaved changes"
+        : reminderQuietHours.enabled
+          ? `Quiet hours on · ${reminderQuietHours.startTime}–${reminderQuietHours.endTime}`
+          : "Quiet hours off"
     );
+  }
+}
+
+function getReminderQuietHoursDraftKey(userId) {
+  return `lumevine_reminder_quiet_hours_draft_${String(userId || "").trim()}`;
+}
+
+function readReminderQuietHoursDraft(userId) {
+  if (!userId) return null;
+  try {
+    const rawDraft = localStorage.getItem(getReminderQuietHoursDraftKey(userId));
+    if (!rawDraft) return null;
+    const draft = JSON.parse(rawDraft);
+    if (
+      !isValidReminderQuietTime(draft.startTime)
+      || !isValidReminderQuietTime(draft.endTime)
+    ) return null;
+    return { startTime: draft.startTime, endTime: draft.endTime };
+  } catch (err) {
+    structuredLog("warn", "reminders.quiet_hours.draft.read", err?.message || String(err), { userId });
+    return null;
+  }
+}
+
+function saveReminderQuietHoursDraft() {
+  const userId = auth.currentUser?.uid;
+  const startTime = getReminderQuietTimeValue("Start");
+  const endTime = getReminderQuietTimeValue("End");
+  if (!userId || !isValidReminderQuietTime(startTime) || !isValidReminderQuietTime(endTime)) return;
+  try {
+    localStorage.setItem(
+      getReminderQuietHoursDraftKey(userId),
+      JSON.stringify({ startTime, endTime })
+    );
+  } catch (err) {
+    structuredLog("warn", "reminders.quiet_hours.draft.write", err?.message || String(err), { userId });
+  }
+}
+
+function clearReminderQuietHoursDraft(userId) {
+  if (!userId) return;
+  try {
+    localStorage.removeItem(getReminderQuietHoursDraftKey(userId));
+  } catch (err) {
+    structuredLog("warn", "reminders.quiet_hours.draft.clear", err?.message || String(err), { userId });
   }
 }
 
@@ -99,7 +145,14 @@ async function loadReminderQuietHours(userId) {
       startTime,
       endTime
     };
-    renderReminderQuietHoursStatus();
+    const draft = readReminderQuietHoursDraft(userId);
+    if (draft) {
+      setReminderQuietTimeValue("Start", draft.startTime);
+      setReminderQuietTimeValue("End", draft.endTime);
+      renderReminderQuietHoursStatus(false);
+    } else {
+      renderReminderQuietHoursStatus();
+    }
   } catch (err) {
     if (!isActiveDataLoadUser(userId)) return;
     notifyFirestoreError(err);
@@ -114,7 +167,7 @@ async function setReminderQuietHoursEnabled(enabled) {
     return;
   }
   if (enabled && reminderQuietHours.startTime === reminderQuietHours.endTime) {
-    renderReminderQuietHoursStatus(false, "Choose two different times before enabling Quiet Hours.");
+    renderReminderQuietHoursStatus(false, "Choose two different times before enabling Quiet Hours.", "error");
     return;
   }
 
@@ -125,7 +178,8 @@ async function setReminderQuietHoursEnabled(enabled) {
   if (enabledInput) enabledInput.disabled = true;
   renderReminderQuietHoursStatus(
     false,
-    `Quiet hours turned ${nextEnabled ? "on" : "off"}. Saving…`
+    "Saving Quiet Hours…",
+    "saving"
   );
   reminderScheduleReconciliations.forEach((reconcile) => reconcile());
   try {
@@ -139,7 +193,7 @@ async function setReminderQuietHoursEnabled(enabled) {
   } catch (err) {
     if (auth.currentUser?.uid === user.uid) {
       reminderQuietHours = { ...reminderQuietHours, enabled: previousEnabled };
-      renderReminderQuietHoursStatus(false, "Could not update Quiet Hours. Your previous setting was restored.");
+      renderReminderQuietHoursStatus(false, "Could not update. Previous setting restored.", "error");
       reminderScheduleReconciliations.forEach((reconcile) => reconcile());
       notifyFirestoreError(err);
     }
@@ -157,11 +211,11 @@ async function saveReminderQuietHours() {
   const startTime = getReminderQuietTimeValue("Start");
   const endTime = getReminderQuietTimeValue("End");
   if (!isValidReminderQuietTime(startTime) || !isValidReminderQuietTime(endTime) || startTime === endTime) {
-    renderReminderQuietHoursStatus(false, "Choose two different times in 24-hour HH:MM format.");
+    renderReminderQuietHoursStatus(false, "Choose two different times in 24-hour HH:MM format.", "error");
     return;
   }
 
-  renderReminderQuietHoursStatus(false, "Saving the quiet-hours time window…");
+  renderReminderQuietHoursStatus(false, "Saving time window…", "saving");
   try {
     await fsSetDoc(
       doc(db, "users", user.uid, "settings", "reminderQuietHours"),
@@ -171,11 +225,12 @@ async function saveReminderQuietHours() {
     );
     if (auth.currentUser?.uid !== user.uid) return;
     reminderQuietHours = { ...reminderQuietHours, startTime, endTime };
+    clearReminderQuietHoursDraft(user.uid);
     renderReminderQuietHoursStatus();
     reminderScheduleReconciliations.forEach((reconcile) => reconcile());
   } catch (err) {
     if (auth.currentUser?.uid === user.uid) {
-      renderReminderQuietHoursStatus(false, "Could not save the time window. Your previous schedule is still active.");
+      renderReminderQuietHoursStatus(false, "Could not save. Previous schedule is still active.", "error");
       notifyFirestoreError(err);
     }
   }
@@ -186,9 +241,13 @@ document.getElementById("reminderQuietHoursEnabled")?.addEventListener("change",
 });
 
 ["Start", "End"].forEach((period) => {
-  document.getElementById(`reminderQuietHours${period}Time`)?.addEventListener("input", () => {
+  const timeInput = document.getElementById(`reminderQuietHours${period}Time`);
+  const handleQuietHoursTimeChange = () => {
+    saveReminderQuietHoursDraft();
     renderReminderQuietHoursStatus(false);
-  });
+  };
+  timeInput?.addEventListener("input", handleQuietHoursTimeChange);
+  timeInput?.addEventListener("change", handleQuietHoursTimeChange);
 });
 
 function getReminderSortMs(entry) {
@@ -933,12 +992,9 @@ function updateSpotifyPlaylistUI() {
   }
 }
 
-function setSpotifyPlaylistId(playlistId, userId = auth.currentUser?.uid || "") {
+function setSpotifyPlaylistId(playlistId) {
   currentSpotifyPlaylistId = String(playlistId || DEFAULT_SPOTIFY_PLAYLIST_ID).trim()
     || DEFAULT_SPOTIFY_PLAYLIST_ID;
-  if (currentSpotifyPlaylistId !== DEFAULT_SPOTIFY_PLAYLIST_ID && userId) {
-    cacheSpotifyPlaylistId(userId, currentSpotifyPlaylistId);
-  }
   const frame = document.getElementById("wellnessMusicFrame");
   if (frame) frame.src = getSpotifyPlaylistEmbedUrl(currentSpotifyPlaylistId);
   updateSpotifyPlaylistUI();
@@ -970,59 +1026,6 @@ function setSpotifyPlaylistError(message = "") {
   error.style.display = message ? "block" : "none";
 }
 
-function getSpotifyPlaylistCacheKey(userId) {
-  return `lumevine_spotify_playlist_${String(userId || "").trim()}`;
-}
-
-function getCachedSpotifyPlaylistId(userId) {
-  if (!userId) return "";
-  try {
-    const playlistId = parseSpotifyPlaylistId(localStorage.getItem(getSpotifyPlaylistCacheKey(userId)));
-    return playlistId && playlistId !== DEFAULT_SPOTIFY_PLAYLIST_ID ? playlistId : "";
-  } catch (err) {
-    structuredLog("warn", "spotify.playlist.cache.read", err?.message || String(err), { userId });
-    return "";
-  }
-}
-
-function cacheSpotifyPlaylistId(userId, playlistId) {
-  if (!userId) return;
-  const parsedPlaylistId = parseSpotifyPlaylistId(playlistId);
-  if (!parsedPlaylistId || parsedPlaylistId === DEFAULT_SPOTIFY_PLAYLIST_ID) return;
-  try {
-    localStorage.setItem(getSpotifyPlaylistCacheKey(userId), parsedPlaylistId);
-  } catch (err) {
-    structuredLog("warn", "spotify.playlist.cache.write", err?.message || String(err), { userId });
-  }
-}
-
-function clearSpotifyPlaylistCache(userId) {
-  if (!userId) return;
-  try {
-    localStorage.removeItem(getSpotifyPlaylistCacheKey(userId));
-  } catch (err) {
-    structuredLog("warn", "spotify.playlist.cache.clear", err?.message || String(err), { userId });
-  }
-}
-
-async function restoreCachedSpotifyPlaylist(userId, requestSequence) {
-  const playlistId = getCachedSpotifyPlaylistId(userId);
-  if (
-    !playlistId
-    || requestSequence !== spotifyPlaylistLoadSequence
-    || auth.currentUser?.uid !== userId
-  ) return false;
-
-  setSpotifyPlaylistId(playlistId, userId);
-  await fsSetDoc(
-    doc(db, "users", userId, "settings", "spotifyPlaylist"),
-    { playlistId, updatedAt: serverTimestamp() },
-    "spotifyPlaylist",
-    { merge: true }
-  );
-  return true;
-}
-
 async function loadSpotifyPlaylist(userId) {
   const safeUserId = String(userId || "").trim();
   if (!safeUserId) return;
@@ -1035,6 +1038,7 @@ async function loadSpotifyPlaylist(userId) {
   }
   if (auth.currentUser?.uid !== safeUserId) return;
   const requestSequence = ++spotifyPlaylistLoadSequence;
+  setSpotifyPlaylistId(DEFAULT_SPOTIFY_PLAYLIST_ID);
 
   try {
     const setting = await fsGetDoc(doc(db, "users", safeUserId, "settings", "spotifyPlaylist"), "spotifyPlaylist");
@@ -1042,10 +1046,7 @@ async function loadSpotifyPlaylist(userId) {
       requestSequence !== spotifyPlaylistLoadSequence
       || auth.currentUser?.uid !== safeUserId
     ) return;
-    if (!setting.exists) {
-      await restoreCachedSpotifyPlaylist(safeUserId, requestSequence);
-      return;
-    }
+    if (!setting.exists) return;
 
     const playlistId = parseSpotifyPlaylistId(setting.data?.playlistId);
     if (playlistId === LEGACY_DEFAULT_SPOTIFY_PLAYLIST_ID) {
@@ -1055,26 +1056,18 @@ async function loadSpotifyPlaylist(userId) {
         || auth.currentUser?.uid !== safeUserId
       ) return;
       structuredLog("info", "spotify.playlist.legacy_default_removed", "Removed the retired default playlist override", { userId: safeUserId });
-      await restoreCachedSpotifyPlaylist(safeUserId, requestSequence);
       return;
     }
     if (!playlistId) {
       structuredLog("warn", "spotify.playlist.invalid_saved_value", "Saved playlist setting is not a valid Spotify playlist ID", { userId: safeUserId });
-      if (await restoreCachedSpotifyPlaylist(safeUserId, requestSequence)) return;
       showToast("Your saved Spotify playlist could not be opened. Check the playlist link and save it again.");
       return;
     }
-    if (playlistId === DEFAULT_SPOTIFY_PLAYLIST_ID) clearSpotifyPlaylistCache(safeUserId);
-    setSpotifyPlaylistId(playlistId, safeUserId);
+    setSpotifyPlaylistId(playlistId);
   } catch (err) {
     if (requestSequence !== spotifyPlaylistLoadSequence || auth.currentUser?.uid !== safeUserId) return;
-    const cachedPlaylistId = getCachedSpotifyPlaylistId(safeUserId);
-    if (cachedPlaylistId) {
-      setSpotifyPlaylistId(cachedPlaylistId, safeUserId);
-      structuredLog("warn", "spotify.playlist.cache_fallback", "Loaded the saved playlist from this device because account sync was unavailable", { userId: safeUserId });
-      return;
-    }
     structuredLog("warn", "spotify.playlist.load", err?.message || String(err), { userId: safeUserId });
+    showToast("Your Spotify playlist could not be loaded from your account. Check your connection and try again.");
   }
 }
 
@@ -1134,18 +1127,24 @@ async function saveSpotifyPlaylist() {
   updateSpotifyPlaylistUI();
   setSpotifyPlaylistError("");
   try {
-    await fsSetDoc(doc(db, "users", user.uid, "settings", "spotifyPlaylist"), {
+    const playlistSettingRef = doc(db, "users", user.uid, "settings", "spotifyPlaylist");
+    await fsSetDoc(playlistSettingRef, {
       playlistId,
       updatedAt: serverTimestamp()
     }, "spotifyPlaylist", { merge: true });
     if (auth.currentUser?.uid !== user.uid) return;
-    if (playlistId === DEFAULT_SPOTIFY_PLAYLIST_ID) clearSpotifyPlaylistCache(user.uid);
-    setSpotifyPlaylistId(playlistId, user.uid);
+    const savedSetting = await fsGetDoc(playlistSettingRef, "spotifyPlaylist");
+    if (auth.currentUser?.uid !== user.uid) return;
+    const savedPlaylistId = parseSpotifyPlaylistId(savedSetting.data?.playlistId);
+    if (!savedSetting.exists || savedPlaylistId !== playlistId) {
+      throw new Error("Spotify playlist setting did not match the saved value.");
+    }
+    setSpotifyPlaylistId(savedPlaylistId);
     closeSpotifyPlaylistModal(null, true);
     showToast("Your Spotify playlist is saved to your account.");
   } catch (err) {
     structuredLog("error", "spotify.playlist.save", err?.message || String(err), { userId: user.uid });
-    setSpotifyPlaylistError("The playlist could not be saved. Check your connection and try again.");
+    setSpotifyPlaylistError("The playlist could not be confirmed in your account. Check your connection and try again.");
   } finally {
     spotifyPlaylistSaveInFlight = false;
     resolveSaveCompletion();
@@ -1182,7 +1181,6 @@ async function resetSpotifyPlaylist() {
   try {
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "spotifyPlaylist"));
     if (auth.currentUser?.uid !== user.uid) return;
-    clearSpotifyPlaylistCache(user.uid);
     setSpotifyPlaylistId(DEFAULT_SPOTIFY_PLAYLIST_ID);
     showToast("Your playlist was reset to Lumevine’s default.");
   } catch (err) {
@@ -4000,7 +3998,7 @@ async function applyImportPayloadToCurrentUser(user, payload) {
   await Promise.all(EXPORT_TARGET_COLLECTIONS.map((name) => clearUserCollection(user.uid, name)));
   await deleteDoc(doc(db, "users", user.uid, "settings", "water")).catch((err) => structuredLog('warn', 'import.delete.water', err?.message || String(err)));
   await deleteDoc(doc(db, "users", user.uid, "settings", "spotifyPlaylist"));
-  clearSpotifyPlaylistCache(user.uid);
+  clearReminderQuietHoursDraft(user.uid);
   await deleteDoc(doc(db, "users", user.uid, "settings", "sleep")).catch((err) => structuredLog('warn', 'import.delete.sleep', err?.message || String(err)));
   await deleteDoc(doc(db, "users", user.uid, "settings", "dailyChallenge")).catch((err) => structuredLog('warn', 'import.delete.challenge', err?.message || String(err)));
   await deleteDoc(doc(db, "users", user.uid, "settings", "weeklyTargets")).catch((err) => structuredLog('warn', 'import.delete.weekly', err?.message || String(err)));
@@ -4028,7 +4026,6 @@ async function applyImportPayloadToCurrentUser(user, payload) {
       playlistId: importedSpotifyPlaylistId,
       updatedAt: normalizeExportTime(payload.spotifyPlaylist?.updatedAt) || serverTimestamp()
     }, { merge: true });
-    cacheSpotifyPlaylistId(user.uid, importedSpotifyPlaylistId);
   }
 
   const moods = Array.isArray(payload.moods) ? payload.moods : [];

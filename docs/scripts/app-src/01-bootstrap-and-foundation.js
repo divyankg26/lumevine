@@ -2694,9 +2694,9 @@ async function clearAllAccountData() {
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "dailyRoutine")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/dailyRoutine` }));
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "minimumDayPlan")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/minimumDayPlan` }));
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "reminderQuietHours")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/reminderQuietHours` }));
+    clearReminderQuietHoursDraft(user.uid);
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "aiMemory")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/aiMemory` }));
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "spotifyPlaylist"));
-    clearSpotifyPlaylistCache(user.uid);
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "startupUsage")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/startupUsage` }));
     await fsDeleteDoc(doc(db, "users", user.uid, "insights", "barGraphs")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/insights/barGraphs` }));
     await fsDeleteDoc(doc(db, "users", user.uid, "social", "profile")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/social/profile` }));
@@ -2916,9 +2916,6 @@ try {
         }
 
         if (lastAuthenticatedUserId && lastAuthenticatedUserId !== user.uid) {
-          if (currentSpotifyPlaylistId !== DEFAULT_SPOTIFY_PLAYLIST_ID) {
-            cacheSpotifyPlaylistId(lastAuthenticatedUserId, currentSpotifyPlaylistId);
-          }
           setSpotifyPlaylistId(DEFAULT_SPOTIFY_PLAYLIST_ID);
         }
         if (signInModal) signInModal.style.display = "none";
@@ -2959,12 +2956,6 @@ try {
       } else {
         hideDashboardLoadingShell();
         hideSplash();
-        if (
-          lastAuthenticatedUserId
-          && currentSpotifyPlaylistId !== DEFAULT_SPOTIFY_PLAYLIST_ID
-        ) {
-          cacheSpotifyPlaylistId(lastAuthenticatedUserId, currentSpotifyPlaylistId);
-        }
         authenticatedSessionInitializationUserId = "";
         authenticatedSessionInitializationPromise = null;
         if (lastAuthenticatedUserId) {

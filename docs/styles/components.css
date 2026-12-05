@@ -583,7 +583,44 @@ textarea:focus-visible{
 }
 
 .reminder-quiet-status{
-  margin:8px 0 0;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  min-height:32px;
+  margin:10px 0 0;
+  padding:6px 10px;
+  border:1px solid rgba(255,255,255,.15);
+  border-radius:999px;
+  background:rgba(255,255,255,.055);
+  color:rgba(255,255,255,.88);
+  font-size:12px;
+  font-weight:700;
+  line-height:1.3;
+}
+
+.reminder-quiet-status::before{
+  width:9px;
+  height:9px;
+  flex:0 0 9px;
+  border-radius:50%;
+  background:#68d391;
+  box-shadow:0 0 0 3px rgba(104,211,145,.14);
+  content:"";
+}
+
+.reminder-quiet-status[data-state="unsaved"]::before{
+  background:#aeb5bf;
+  box-shadow:0 0 0 3px rgba(174,181,191,.16);
+}
+
+.reminder-quiet-status[data-state="saving"]::before{
+  background:#f6c85f;
+  box-shadow:0 0 0 3px rgba(246,200,95,.16);
+}
+
+.reminder-quiet-status[data-state="error"]::before{
+  background:#ff7777;
+  box-shadow:0 0 0 3px rgba(255,119,119,.16);
 }
 
 @media (max-width:380px){
