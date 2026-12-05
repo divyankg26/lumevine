@@ -1,27 +1,34 @@
 # Release Notes:
 
+**Spotify playlists**
+
+- Press **Enter** in the custom playlist field to save, or use **Save playlist**.
+
+- Custom selections are now cached per account and restored after signing out and back in. When cloud settings are missing or unavailable, Lumevine can restore the playlist from this device and sync it back when possible.
+
+- A valid account setting takes priority. **Reset to default** and **Clear All Data** also clear the local cache.
+
+**Quiet Hours and reminders**
+
+- The Quiet Hours checkbox now immediately turns reminders’ quiet period on or off, with updated status in the UI.
+
+- **Save time window** now saves only the selected start and end times. The status shows when a schedule change still needs saving.
+
+- Moved the “Manage quiet hours in Account → Personalization” hint to the reminder card’s existing help line.
+
+**Sign-in loading**
+
+- The sign-in screen is hidden before the dashboard loader appears.
+
+- The loader waits if the sign-in screen is still visible, preventing the two from overlapping.
+
 **Minimum Viable Day**
 
-The plans were reworked so each energy choice leads to meaningfully different suggestions, rather than repeating similar advice with different labels.
+- Replaced generic plans with more concrete options across all energy levels:
+  - **Low:** optional snacks or drinks, familiar entertainment, and comfortable ways to rest.
 
-- **More energy** now offers concrete activities: a workout when appropriate, focused work, or useful life admin. The workout plan is the default, with alternatives available.
+  - **Some:** manageable activities such as completing one useful task, resetting part of home, or taking a short walk.
 
-- **Some energy** focuses on practical progress, like choosing one priority or making a manageable start.
+  - **More:** a purposeful workout, focused progress on a priority, or a few practical errands.
 
-- **Low energy** keeps the focus on immediate needs, lowering the pressure, and gentle ways to get through the day.
-
-- Plan steps and descriptions were rewritten to feel more specific and less repetitive across the different options.
-
-- Suggestions use existing tasks where they fit, without pushing users to create a new task just to complete the plan.
-
-- Breaks can be suggested as optional guidance, but aren’t presented as tasks for Some or More energy.
-
-- The selected energy resets quietly at **00:00 GMT** each day, without a countdown.
-
-**Other follow-up polish**
-
-Cleaned up the code by removing the retired Weekly Snapshot report implementation, while preserving the Weekly Reflection and A Gentle Daily Rhythm.
-
-- Updated the Welcome Back message to focus on choosing a next step, rather than waiting or catching up.
-
-- Aligned the internal theme names with the app’s **Orchid, Mist, and Moss** labels, while preserving existing saved theme preferences.
+- Updated the FAQ to explain these options without saying the feature replaces the Weekly Snapshot card.
