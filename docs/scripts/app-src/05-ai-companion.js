@@ -2704,28 +2704,10 @@ function triggerReminderAttentionSignals(reminderTextValue = "") {
       speech.speak(utterance);
     }
   } catch (_) {}
-
-  try {
-    if (typeof Notification === "function" && Notification.permission === "granted") {
-      const body = String(reminderTextValue || "").trim() || "Time's up.";
-      const n = new Notification("Lumevine Reminder", {
-        body,
-        tag: `lumevine-reminder-${Date.now()}`,
-        renotify: true,
-        requireInteraction: false
-      });
-      setTimeout(() => {
-        try {
-          n.close();
-        } catch (_) {}
-      }, 9000);
-    } else if (typeof Notification === "function" && Notification.permission === "default") {
-      Notification.requestPermission().catch(() => {});
-    }
-  } catch (_) {}
 }
 
-async function playReminderChimeWithAudioDucking(reminderTextValue = "") {
+async function playReminderChimeWithAudioDucking(reminderTextValue = "", reminderId = "", onSnooze = null) {
+  showReminderAlert(reminderId, reminderTextValue, onSnooze);
   const audio = document.getElementById("reminderSound");
   const audioDurationMs = Number(audio?.duration) > 0 ? (Number(audio.duration) * 1000) : 0;
   const totalAlertWindowMs = Math.max(

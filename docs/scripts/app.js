@@ -10,6 +10,7 @@
       };
     }
     const score = Math.max(0, Math.min(100, Math.round(Number(scoreValue) || 0)));
+    if (score === 100) return { score, category: "Fully Supported", status: "All tracked supports are in place today" };
     if (score >= 80) return { score, category: "Well Supported", status: "Several supportive parts of today are in place" };
     if (score >= 60) return { score, category: "Steady", status: "Some steady supports are in place today" };
     if (score >= 40) return { score, category: "Taking Shape", status: "Today is beginning to take shape" };
@@ -1398,6 +1399,8 @@ const dailyChallengeFriendInsight = document.getElementById("dailyChallengeFrien
 const wellnessScoreEl = document.getElementById("wellnessScore");
 const wellnessStatusEl = document.getElementById("wellnessStatus");
 const wellnessScoreInfoModal = document.getElementById("wellnessScoreInfoModal");
+const wellnessScoreCelebrationModal = document.getElementById("wellnessScoreCelebrationModal");
+const wellnessCelebrationCloseBtn = document.getElementById("wellnessCelebrationCloseBtn");
 const wellnessInfoCategory = document.getElementById("wellnessInfoCategory");
 const wellnessInfoScore = document.getElementById("wellnessInfoScore");
 const wellnessInfoStatus = document.getElementById("wellnessInfoStatus");
@@ -14671,11 +14674,37 @@ async function ensureTaskDayCurrent(userId) {
 
 function getWellnessScoreMeta(scoreValue = 0) {
   const score = Math.max(0, Math.min(100, Math.round(Number(scoreValue) || 0)));
+  if (score === 100) return { score, category: "Fully Supported", status: "All tracked supports are in place today" };
   if (score >= 80) return { score, category: "Well Supported", status: "Several supportive parts of today are in place" };
   if (score >= 60) return { score, category: "Steady", status: "Some steady supports are in place today" };
   if (score >= 40) return { score, category: "Taking Shape", status: "Today is beginning to take shape" };
   if (score >= 20) return { score, category: "Getting Started", status: "A gentle starting point for today" };
   return { score, category: "Getting Started", status: "A gentle starting point for today" };
+}
+
+const wellnessScoreCelebrationSessionKeys = new Set();
+
+function maybeShowWellnessScoreCelebration(meta) {
+  const userId = auth.currentUser?.uid;
+  if (meta.score !== 100 || !userId) return;
+
+  const todayKey = getTodayKey();
+  const sessionKey = `${userId}:${todayKey}`;
+  if (wellnessScoreCelebrationSessionKeys.has(sessionKey)) return;
+
+  const storageKey = `lumevine_wellness_score_celebration_${userId}`;
+  try {
+    if (localStorage.getItem(storageKey) === todayKey) {
+      wellnessScoreCelebrationSessionKeys.add(sessionKey);
+      return;
+    }
+    localStorage.setItem(storageKey, todayKey);
+  } catch (err) {
+    structuredLog("warn", "wellness.score_celebration.storage", err?.message || String(err), { userId });
+  }
+
+  wellnessScoreCelebrationSessionKeys.add(sessionKey);
+  openWellnessScoreCelebrationModal();
 }
 
 function hasWellnessScoreInputToday(todayKey = getTodayKey()) {
@@ -14702,6 +14731,7 @@ function setWellnessScorePendingDisplay(suggestions = getEvidenceBasedWellbeingS
     wellnessScoreEl.dataset.score = "";
     wellnessScoreEl.dataset.status = "Waiting";
     wellnessScoreEl.dataset.calculated = "false";
+    wellnessScoreEl.classList.remove("wellness-score-celebration");
   }
   if (wellnessStatusEl) {
     wellnessStatusEl.innerText = "Your reflection will take shape after a check-in.";
@@ -14717,10 +14747,12 @@ function setWellnessScoreDisplay(scoreValue = 0) {
   if (!wellnessScoreEl || !wellnessStatusEl) return getWellnessScoreMeta(scoreValue);
   const meta = getWellnessScoreMeta(scoreValue);
   wellnessScoreEl.innerText = meta.category;
+  wellnessScoreEl.classList.toggle("wellness-score-celebration", meta.score === 100);
   wellnessScoreEl.dataset.score = String(meta.score);
   wellnessScoreEl.dataset.status = meta.status;
   wellnessScoreEl.dataset.calculated = "true";
   wellnessStatusEl.innerText = meta.status;
+  maybeShowWellnessScoreCelebration(meta);
   return meta;
 }
 
@@ -14742,6 +14774,36 @@ function closeWellnessScoreInfoModal(event) {
   if (event && event.currentTarget === wellnessScoreInfoModal && event.target !== wellnessScoreInfoModal) return;
   if (wellnessScoreInfoModal) wellnessScoreInfoModal.style.display = "none";
 }
+
+let wellnessScoreCelebrationReturnFocus = null;
+
+function openWellnessScoreCelebrationModal() {
+  if (!wellnessScoreCelebrationModal) {
+    structuredLog("error", "wellness.score_celebration.modal_missing", "Wellness celebration modal is unavailable");
+    return;
+  }
+  wellnessScoreCelebrationReturnFocus = document.activeElement instanceof HTMLElement
+    ? document.activeElement
+    : null;
+  wellnessScoreCelebrationModal.classList.add("is-open");
+  wellnessScoreCelebrationModal.setAttribute("aria-hidden", "false");
+  wellnessCelebrationCloseBtn?.focus({ preventScroll: true });
+}
+
+function closeWellnessScoreCelebrationModal(event) {
+  if (event && event.currentTarget === wellnessScoreCelebrationModal && event.target !== wellnessScoreCelebrationModal) return;
+  if (!wellnessScoreCelebrationModal) return;
+  wellnessScoreCelebrationModal.classList.remove("is-open");
+  wellnessScoreCelebrationModal.setAttribute("aria-hidden", "true");
+  wellnessScoreCelebrationReturnFocus?.focus?.({ preventScroll: true });
+  wellnessScoreCelebrationReturnFocus = null;
+}
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && wellnessScoreCelebrationModal?.classList.contains("is-open")) {
+    closeWellnessScoreCelebrationModal();
+  }
+});
 
 function getEvidenceBasedWellbeingSuggestions({
   moodLabel = "",
@@ -21260,28 +21322,10 @@ function triggerReminderAttentionSignals(reminderTextValue = "") {
       speech.speak(utterance);
     }
   } catch (_) {}
-
-  try {
-    if (typeof Notification === "function" && Notification.permission === "granted") {
-      const body = String(reminderTextValue || "").trim() || "Time's up.";
-      const n = new Notification("Lumevine Reminder", {
-        body,
-        tag: `lumevine-reminder-${Date.now()}`,
-        renotify: true,
-        requireInteraction: false
-      });
-      setTimeout(() => {
-        try {
-          n.close();
-        } catch (_) {}
-      }, 9000);
-    } else if (typeof Notification === "function" && Notification.permission === "default") {
-      Notification.requestPermission().catch(() => {});
-    }
-  } catch (_) {}
 }
 
-async function playReminderChimeWithAudioDucking(reminderTextValue = "") {
+async function playReminderChimeWithAudioDucking(reminderTextValue = "", reminderId = "", onSnooze = null) {
+  showReminderAlert(reminderId, reminderTextValue, onSnooze);
   const audio = document.getElementById("reminderSound");
   const audioDurationMs = Number(audio?.duration) > 0 ? (Number(audio.duration) * 1000) : 0;
   const totalAlertWindowMs = Math.max(
@@ -24062,6 +24106,96 @@ async function aiChat(){
 // Reminders
 let reminderQuietHours = { enabled: false, startTime: "22:00", endTime: "08:00" };
 const reminderScheduleReconciliations = new Map();
+let reminderQuietHoursStatusTimeoutId = null;
+const reminderAlertModal = document.getElementById("reminderAlertModal");
+const reminderAlertTitle = document.getElementById("reminderAlertTitle");
+const reminderAlertMessage = document.getElementById("reminderAlertMessage");
+const reminderAlertSnoozeBtn = document.getElementById("reminderAlertSnoozeBtn");
+const reminderAlertDismissBtn = document.getElementById("reminderAlertDismissBtn");
+const reminderAlertQueue = [];
+const queuedReminderAlertIds = new Set();
+let activeReminderAlert = null;
+let reminderAlertReturnFocus = null;
+
+function presentNextReminderAlert() {
+  if (activeReminderAlert || !reminderAlertQueue.length || !reminderAlertModal) return;
+  activeReminderAlert = reminderAlertQueue.shift();
+  reminderAlertTitle.textContent = "A reminder is due";
+  reminderAlertMessage.textContent = activeReminderAlert.text;
+  reminderAlertSnoozeBtn.disabled = false;
+  reminderAlertSnoozeBtn.textContent = "Snooze 10 min";
+  reminderAlertModal.style.display = "flex";
+  reminderAlertModal.setAttribute("aria-hidden", "false");
+  reminderAlertSnoozeBtn.focus({ preventScroll: true });
+}
+
+function showReminderAlert(reminderId, reminderTextValue, onSnooze) {
+  const alertId = String(reminderId || `reminder-${Date.now()}-${reminderAlertQueue.length}`);
+  if (queuedReminderAlertIds.has(alertId)) return;
+  if (!reminderAlertQueue.length && !activeReminderAlert) {
+    reminderAlertReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+  queuedReminderAlertIds.add(alertId);
+  reminderAlertQueue.push({
+    id: alertId,
+    text: String(reminderTextValue || "").trim() || "Time's up.",
+    onSnooze
+  });
+  presentNextReminderAlert();
+}
+
+function finishActiveReminderAlert() {
+  if (!activeReminderAlert) return;
+  const finishedAlert = activeReminderAlert;
+  activeReminderAlert = null;
+  queuedReminderAlertIds.delete(finishedAlert.id);
+  reminderAlertModal.style.display = "none";
+  reminderAlertModal.setAttribute("aria-hidden", "true");
+  if (reminderAlertQueue.length) {
+    queueMicrotask(presentNextReminderAlert);
+  } else {
+    const returnFocus = reminderAlertReturnFocus;
+    reminderAlertReturnFocus = null;
+    if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
+  }
+}
+
+async function snoozeActiveReminderAlert() {
+  if (!activeReminderAlert || typeof activeReminderAlert.onSnooze !== "function") return;
+  reminderAlertSnoozeBtn.disabled = true;
+  reminderAlertSnoozeBtn.textContent = "Snoozing…";
+  try {
+    if (await activeReminderAlert.onSnooze()) {
+      finishActiveReminderAlert();
+      return;
+    }
+  } catch (err) {
+    structuredLog("error", "reminders.alert.snooze", err?.message || String(err));
+    notifyFirestoreError(err);
+  }
+  reminderAlertSnoozeBtn.disabled = false;
+  reminderAlertSnoozeBtn.textContent = "Snooze 10 min";
+}
+
+reminderAlertSnoozeBtn?.addEventListener("click", () => void snoozeActiveReminderAlert());
+reminderAlertDismissBtn?.addEventListener("click", finishActiveReminderAlert);
+reminderAlertModal?.addEventListener("click", (event) => {
+  if (event.target === reminderAlertModal) finishActiveReminderAlert();
+});
+reminderAlertModal?.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    finishActiveReminderAlert();
+  } else if (event.key === "Tab") {
+    if (event.shiftKey && document.activeElement === reminderAlertSnoozeBtn) {
+      event.preventDefault();
+      reminderAlertDismissBtn.focus();
+    } else if (!event.shiftKey && document.activeElement === reminderAlertDismissBtn) {
+      event.preventDefault();
+      reminderAlertSnoozeBtn.focus();
+    }
+  }
+});
 
 function clearReminderTimer(reminderId) {
   const timerId = reminderIntervals.get(reminderId);
@@ -24077,6 +24211,13 @@ function clearAllReminderTimers() {
   reminderIntervals.forEach((timerId) => clearTimeout(timerId));
   reminderIntervals.clear();
   reminderScheduleReconciliations.clear();
+  reminderAlertQueue.length = 0;
+  queuedReminderAlertIds.clear();
+  if (activeReminderAlert) finishActiveReminderAlert();
+  if (reminderQuietHoursStatusTimeoutId) {
+    clearTimeout(reminderQuietHoursStatusTimeoutId);
+    reminderQuietHoursStatusTimeoutId = null;
+  }
 }
 
 function isValidReminderQuietTime(value) {
@@ -24089,7 +24230,10 @@ function getReminderQuietTimeValue(period) {
 
 function setReminderQuietTimeValue(period, value) {
   const timeInput = document.getElementById(`reminderQuietHours${period}Time`);
-  if (timeInput) timeInput.value = value || "00:00";
+  if (timeInput) {
+    timeInput.value = value || "00:00";
+    if (isValidReminderQuietTime(timeInput.value)) timeInput.dataset.lastValidValue = timeInput.value;
+  }
 }
 
 setReminderQuietTimeValue("Start", reminderQuietHours.startTime);
@@ -24123,6 +24267,35 @@ function formatReminderClock(date) {
   return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+function scheduleReminderQuietHoursStatusUpdate() {
+  if (reminderQuietHoursStatusTimeoutId) {
+    clearTimeout(reminderQuietHoursStatusTimeoutId);
+    reminderQuietHoursStatusTimeoutId = null;
+  }
+  if (!reminderQuietHours.enabled || !isValidReminderQuietTime(reminderQuietHours.startTime)
+    || !isValidReminderQuietTime(reminderQuietHours.endTime)
+    || reminderQuietHours.startTime === reminderQuietHours.endTime) return;
+
+  const now = new Date();
+  const activeUntil = getReminderQuietHoursEndAt(now);
+  let nextBoundary = activeUntil;
+  if (!nextBoundary) {
+    const [startHour, startMinute] = reminderQuietHours.startTime.split(":").map(Number);
+    nextBoundary = new Date(now);
+    nextBoundary.setHours(startHour, startMinute, 0, 0);
+    if (nextBoundary.getTime() <= now.getTime()) nextBoundary.setDate(nextBoundary.getDate() + 1);
+  }
+
+  reminderQuietHoursStatusTimeoutId = setTimeout(() => {
+    const status = document.getElementById("reminderQuietHoursStatus");
+    if (status?.dataset.state === "saved" || status?.dataset.state === "quiet") {
+      renderReminderQuietHoursStatus(false);
+    } else {
+      scheduleReminderQuietHoursStatusUpdate();
+    }
+  }, Math.max(0, nextBoundary.getTime() - now.getTime() + 50));
+}
+
 function renderReminderQuietHoursStatus(syncTimeInputs = true, statusOverride = "", statusState = "") {
   const enabledInput = document.getElementById("reminderQuietHoursEnabled");
   const status = document.getElementById("reminderQuietHoursStatus");
@@ -24136,7 +24309,15 @@ function renderReminderQuietHoursStatus(syncTimeInputs = true, statusOverride = 
     const currentEndTime = getReminderQuietTimeValue("End");
     const hasUnsavedTimeChanges = currentStartTime !== reminderQuietHours.startTime
       || currentEndTime !== reminderQuietHours.endTime;
-    const state = statusState || (statusOverride ? "error" : hasUnsavedTimeChanges ? "unsaved" : "saved");
+    const state = statusState || (
+      statusOverride
+        ? "error"
+        : hasUnsavedTimeChanges
+          ? "unsaved"
+          : getReminderQuietHoursEndAt()
+            ? "quiet"
+            : "saved"
+    );
     status.dataset.state = state;
     status.textContent = statusOverride || (
       hasUnsavedTimeChanges
@@ -24146,6 +24327,7 @@ function renderReminderQuietHoursStatus(syncTimeInputs = true, statusOverride = 
           : "Quiet hours off"
     );
   }
+  scheduleReminderQuietHoursStatusUpdate();
 }
 
 function getReminderQuietHoursDraftKey(userId) {
@@ -24312,13 +24494,134 @@ document.getElementById("reminderQuietHoursEnabled")?.addEventListener("change",
 });
 
 ["Start", "End"].forEach((period) => {
-  const timeInput = document.getElementById(`reminderQuietHours${period}Time`);
-  const handleQuietHoursTimeChange = () => {
+  const input = document.getElementById(`reminderQuietHours${period}Time`);
+  if (!input) return;
+  let activeSegment = "hour";
+  let editDigits = "";
+  if (!input.dataset.lastValidValue) {
+    input.dataset.lastValidValue = isValidReminderQuietTime(input.value) ? input.value : "00:00";
+  }
+
+  const selectSegment = (segment) => {
+    activeSegment = segment;
+    editDigits = "";
+    const start = segment === "hour" ? 0 : 3;
+    input.setSelectionRange(start, start + 2);
+  };
+  const getSegmentValue = (segment) => {
+    const [hour, minute] = input.value.split(":");
+    return segment === "hour" ? hour : minute;
+  };
+  const setSegmentValue = (segment, value) => {
+    const [hour, minute] = input.value.split(":");
+    input.value = segment === "hour" ? `${value}:${minute}` : `${hour}:${value}`;
+    input.dataset.lastValidValue = input.value;
     saveReminderQuietHoursDraft();
     renderReminderQuietHoursStatus(false);
   };
-  timeInput?.addEventListener("input", handleQuietHoursTimeChange);
-  timeInput?.addEventListener("change", handleQuietHoursTimeChange);
+  const normalizePastedValue = (value) => {
+    const match = /^(\d{1,2}):([0-5]\d)$/.exec(value.trim());
+    if (!match || Number(match[1]) > 23) return "";
+    return `${match[1].padStart(2, "0")}:${match[2]}`;
+  };
+
+  input.addEventListener("focus", () => selectSegment("hour"));
+  input.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    const bounds = input.getBoundingClientRect();
+    const style = getComputedStyle(input);
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    if (context) context.font = style.font;
+    const hourAndSeparatorWidth = context?.measureText("00:").width || bounds.width / 2;
+    const leftPadding = Number.parseFloat(style.paddingLeft) || 0;
+    const segment = event.clientX - bounds.left - leftPadding >= hourAndSeparatorWidth ? "minute" : "hour";
+    input.focus({ preventScroll: true });
+    selectSegment(segment);
+  });
+  input.addEventListener("keydown", (event) => {
+    const segment = (input.selectionStart || 0) >= 3 ? "minute" : activeSegment;
+    const maxValue = segment === "hour" ? 23 : 59;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
+      event.preventDefault();
+      selectSegment(activeSegment);
+      return;
+    }
+    if (/^\d$/.test(event.key)) {
+      event.preventDefault();
+      activeSegment = segment;
+      editDigits = `${editDigits}${event.key}`.slice(-2);
+      let nextValue = Number(editDigits);
+      if (nextValue > maxValue) {
+        editDigits = event.key;
+        nextValue = Number(event.key);
+      }
+      setSegmentValue(segment, String(nextValue).padStart(2, "0"));
+      if (editDigits.length === 2) {
+        if (segment === "hour") {
+          selectSegment("minute");
+        } else {
+          editDigits = "";
+          input.setSelectionRange(3, 5);
+        }
+      } else {
+        input.setSelectionRange(segment === "hour" ? 0 : 3, segment === "hour" ? 2 : 5);
+      }
+      return;
+    }
+
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      event.preventDefault();
+      editDigits = "";
+      const currentValue = Number(getSegmentValue(segment));
+      const delta = event.key === "ArrowUp" ? 1 : -1;
+      setSegmentValue(segment, String((currentValue + delta + maxValue + 1) % (maxValue + 1)).padStart(2, "0"));
+      selectSegment(segment);
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      selectSegment(event.key === "ArrowLeft" ? "hour" : "minute");
+    } else if (event.key === "Home" || event.key === "End") {
+      event.preventDefault();
+      selectSegment(event.key === "Home" ? "hour" : "minute");
+    } else if (event.key === "Backspace" || event.key === "Delete") {
+      event.preventDefault();
+      editDigits = "";
+      setSegmentValue(segment, "00");
+      selectSegment(segment);
+    } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+    }
+  });
+  input.addEventListener("input", () => {
+    const normalized = normalizePastedValue(input.value);
+    if (!normalized) {
+      input.value = input.dataset.lastValidValue || "00:00";
+      selectSegment(activeSegment);
+      return;
+    }
+    input.value = normalized;
+    input.dataset.lastValidValue = normalized;
+    editDigits = "";
+    saveReminderQuietHoursDraft();
+    renderReminderQuietHoursStatus(false);
+  });
+  input.addEventListener("paste", (event) => {
+    const normalized = normalizePastedValue(event.clipboardData?.getData("text/plain") || "");
+    if (!normalized) return;
+    event.preventDefault();
+    input.value = normalized;
+    input.dataset.lastValidValue = normalized;
+    editDigits = "";
+    saveReminderQuietHoursDraft();
+    renderReminderQuietHoursStatus(false);
+  });
+  input.addEventListener("blur", () => {
+    input.value = isValidReminderQuietTime(input.value) ? input.value : input.dataset.lastValidValue || "00:00";
+    input.dataset.lastValidValue = input.value;
+    editDigits = "";
+    saveReminderQuietHoursDraft();
+    renderReminderQuietHoursStatus(false);
+  });
 });
 
 function getReminderSortMs(entry) {
@@ -24417,6 +24720,7 @@ function renderReminder(entry, options = {}) {
   let targetAtMs = Number(entry.targetAtMs) || (getServerNowDate().getTime() + reminderMinutes * 60000);
   let secondsRemaining = 0;
   let quietHoursDeferred = entry.quietHoursDeferred === true;
+  let quietHoursSnoozeDeferred = quietHoursDeferred && entry.quietHoursSnoozeDeferred === true;
   let shouldPlayOnDue = targetAtMs > getServerNowDate().getTime() || quietHoursDeferred;
 
   const actions = document.createElement("div");
@@ -24444,7 +24748,6 @@ function renderReminder(entry, options = {}) {
 
     reminderTextValue = trimmedText;
     entry.text = trimmedText;
-    snoozeBtn.setAttribute("aria-label", `Snooze ${reminderTextValue} for 10 minutes`);
     renderReminderLabel();
   };
 
@@ -24483,31 +24786,38 @@ function renderReminder(entry, options = {}) {
   };
 
   function renderReminderLabel() {
-    const quietEnd = quietHoursDeferred ? getReminderQuietHoursEndAt() : null;
-    if (quietEnd) {
-      label.textContent = `• ${reminderTextValue} – Snoozed until ${formatReminderClock(quietEnd)} (quiet hours)`;
+    if (quietHoursDeferred) {
+      const deferralReason = quietHoursSnoozeDeferred
+        ? "(snooze delayed due to quiet hours)"
+        : "(quiet hours)";
+      label.textContent = `• ${reminderTextValue} – ${formatReminderDurationFromSeconds(secondsRemaining)} left ${deferralReason}`;
       return;
     }
     setLabelText(secondsRemaining);
   }
 
-  function updateQuietDeferralState(nextTargetAtMs, isDeferred) {
+  function updateQuietDeferralState(nextTargetAtMs, isDeferred, snoozeDeferred = false) {
     const nowMs = getServerNowDate().getTime();
     const nextMinutes = Math.max(0, Math.ceil((nextTargetAtMs - nowMs) / 60000));
     const targetChanged = Math.abs(targetAtMs - nextTargetAtMs) >= 1000;
-    const deferralChanged = entry.quietHoursDeferred !== isDeferred;
+    const nextSnoozeDeferred = isDeferred && snoozeDeferred === true;
+    const deferralChanged = entry.quietHoursDeferred !== isDeferred
+      || entry.quietHoursSnoozeDeferred !== nextSnoozeDeferred;
     targetAtMs = nextTargetAtMs;
     entry.targetAtMs = nextTargetAtMs;
     entry.minutes = nextMinutes;
     entry.quietHoursDeferred = isDeferred;
+    entry.quietHoursSnoozeDeferred = nextSnoozeDeferred;
     quietHoursDeferred = isDeferred;
+    quietHoursSnoozeDeferred = nextSnoozeDeferred;
     if (!entry.id || (!targetChanged && !deferralChanged)) return;
     const user = auth.currentUser;
     if (!user) return;
     void fsUpdateDoc(doc(db, "users", user.uid, "reminders", entry.id), {
       targetAtMs: nextTargetAtMs,
       minutes: nextMinutes,
-      quietHoursDeferred: isDeferred
+      quietHoursDeferred: isDeferred,
+      quietHoursSnoozeDeferred: nextSnoozeDeferred
     }, "reminders").catch((err) => notifyFirestoreError(err));
   }
 
@@ -24516,10 +24826,12 @@ function renderReminder(entry, options = {}) {
     if (quietHoursDeferred) {
       const quietEnd = getReminderQuietHoursEndAt();
       if (quietEnd) {
-        updateQuietDeferralState(quietEnd.getTime(), true);
+        updateQuietDeferralState(quietEnd.getTime(), true, quietHoursSnoozeDeferred);
+      } else if (quietHoursSnoozeDeferred && reminderQuietHours.enabled && targetAtMs > getServerNowDate().getTime()) {
+        // Keep a snooze scheduled for the upcoming quiet-hours end.
       } else {
         shouldPlayOnDue = true;
-        updateQuietDeferralState(getServerNowDate().getTime(), false);
+        updateQuietDeferralState(getServerNowDate().getTime(), false, false);
       }
     }
     secondsRemaining = Math.max(0, Math.ceil((targetAtMs - getServerNowDate().getTime()) / 1000));
@@ -24539,63 +24851,70 @@ function renderReminder(entry, options = {}) {
 
     const quietEnd = getReminderQuietHoursEndAt();
     if (quietEnd && shouldPlayOnDue) {
-      updateQuietDeferralState(quietEnd.getTime(), true);
+      updateQuietDeferralState(quietEnd.getTime(), true, false);
+      secondsRemaining = Math.max(0, Math.ceil((targetAtMs - getServerNowDate().getTime()) / 1000));
       renderReminderLabel();
-      const timer = setTimeout(() => {
-        if (entry.id) reminderIntervals.delete(entry.id);
-        reconcileReminderSchedule();
-      }, Math.max(1000, quietEnd.getTime() - Date.now() + 150));
+      const timer = setInterval(() => {
+        secondsRemaining = Math.max(0, Math.ceil((targetAtMs - getServerNowDate().getTime()) / 1000));
+        if (secondsRemaining <= 0) {
+          reconcileReminderSchedule();
+          return;
+        }
+        renderReminderLabel();
+      }, 1000);
       if (entry.id) reminderIntervals.set(entry.id, timer);
       return;
     }
 
     const shouldPlayDeferredReminder = quietHoursDeferred || shouldPlayOnDue;
     quietHoursDeferred = false;
+    quietHoursSnoozeDeferred = false;
     shouldPlayOnDue = false;
     secondsRemaining = 0;
     renderReminderLabel();
     if (shouldPlayDeferredReminder) {
-      if (entry.quietHoursDeferred === true) updateQuietDeferralState(targetAtMs, false);
-      void playReminderChimeWithAudioDucking(reminderTextValue);
+      if (entry.quietHoursDeferred === true) updateQuietDeferralState(targetAtMs, false, false);
+      void playReminderChimeWithAudioDucking(reminderTextValue, entry.id, snoozeReminder);
     }
   }
 
-  const snoozeBtn = document.createElement("button");
-  snoozeBtn.type = "button";
-  snoozeBtn.className = "reminder-snooze-btn";
-  snoozeBtn.textContent = "Snooze 10 min";
-  snoozeBtn.setAttribute("aria-label", `Snooze ${reminderTextValue} for 10 minutes`);
-  snoozeBtn.onclick = async () => {
+  async function snoozeReminder() {
     const user = auth.currentUser;
-    if (!user || !entry.id) return;
+    if (!user || !entry.id) return false;
     const nowMs = getServerNowDate().getTime();
-    let nextTargetAtMs = nowMs + 10 * 60 * 1000;
-    const quietEnd = getReminderQuietHoursEndAt();
-    if (quietEnd) nextTargetAtMs = Math.max(nextTargetAtMs, quietEnd.getTime());
+    const snoozeTargetAtMs = nowMs + 10 * 60 * 1000;
+    const quietEndAtSnooze = getReminderQuietHoursEndAt(new Date(snoozeTargetAtMs));
+    const snoozeDelayed = !!quietEndAtSnooze;
+    const nextTargetAtMs = quietEndAtSnooze ? quietEndAtSnooze.getTime() : snoozeTargetAtMs;
     const nextMinutes = Math.max(1, Math.ceil((nextTargetAtMs - nowMs) / 60000));
     try {
       await fsUpdateDoc(doc(db, "users", user.uid, "reminders", entry.id), {
         targetAtMs: nextTargetAtMs,
         minutes: nextMinutes,
-        quietHoursDeferred: false
+        quietHoursDeferred: snoozeDelayed,
+        quietHoursSnoozeDeferred: snoozeDelayed
       }, "reminders");
-      if (auth.currentUser?.uid !== user.uid) return;
+      if (auth.currentUser?.uid !== user.uid) return false;
       targetAtMs = nextTargetAtMs;
       entry.targetAtMs = nextTargetAtMs;
       entry.minutes = nextMinutes;
-      entry.quietHoursDeferred = false;
-      quietHoursDeferred = false;
+      entry.quietHoursDeferred = snoozeDelayed;
+      entry.quietHoursSnoozeDeferred = snoozeDelayed;
+      quietHoursDeferred = snoozeDelayed;
+      quietHoursSnoozeDeferred = snoozeDelayed;
       shouldPlayOnDue = true;
       reconcileReminderSchedule();
+      return true;
     } catch (err) {
       notifyFirestoreError(err);
+      return false;
     }
-  };
+  }
 
   if (entry.id) reminderScheduleReconciliations.set(entry.id, reconcileReminderSchedule);
   reconcileReminderSchedule();
 
-  actions.append(editBtn, deleteBtn, snoozeBtn);
+  actions.append(editBtn, deleteBtn);
   li.append(label, actions);
   if (insertAtTop && reminders.firstChild) {
     reminders.insertBefore(li, reminders.firstChild);
@@ -28209,7 +28528,8 @@ async function applyImportPayloadToCurrentUser(user, payload) {
       createdAt: normalizeExportTime(entry.createdAt || entry.time),
       completed: !!entry.completed,
       completedAt: entry.completedAt ? normalizeExportTime(entry.completedAt) : null,
-      quietHoursDeferred: entry.quietHoursDeferred === true
+      quietHoursDeferred: entry.quietHoursDeferred === true,
+      quietHoursSnoozeDeferred: entry.quietHoursSnoozeDeferred === true
     });
   }));
 
@@ -28673,6 +28993,8 @@ Object.assign(window, {
   signOutUser,
   aiChat,
   clearAiChats,
+  openWellnessScoreCelebrationModal,
+  closeWellnessScoreCelebrationModal,
   addReminder,
   saveReminderQuietHours,
   addTask,

@@ -10,6 +10,7 @@
       };
     }
     const score = Math.max(0, Math.min(100, Math.round(Number(scoreValue) || 0)));
+    if (score === 100) return { score, category: "Fully Supported", status: "All tracked supports are in place today" };
     if (score >= 80) return { score, category: "Well Supported", status: "Several supportive parts of today are in place" };
     if (score >= 60) return { score, category: "Steady", status: "Some steady supports are in place today" };
     if (score >= 40) return { score, category: "Taking Shape", status: "Today is beginning to take shape" };
