@@ -1,3 +1,3 @@
 # Release Notes:
 
-- Unsaved Quiet Hours time changes are now discarded when you close Account settings. Reopening settings shows the last saved schedule; choose **Save time window** to keep your edits.
+- Fixed custom playlists disappearing after refresh. The app no longer deletes a saved playlist just because its ID matches the former default, and restores valid saved playlist IDs from Firebase.
