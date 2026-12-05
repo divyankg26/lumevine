@@ -1,9 +1,13 @@
 # Release Notes:
 
-- **AI download progress:** The bar now tracks overall model download progress instead of individual files, so it updates more reliably. Its color has changed from the theme’s accent color alone to a brighter, neon-style gradient tuned to the theme.
+- **Wellness score:** A score of 100 now displays **“Fully Supported”** instead of the previous label.
 
-- **AI memory and data clearing:** Clearing an AI chat preserves saved memory. **Clear All Data** clears saved memory and recent conversation topics. Saving memory edits no longer closes the editor.
+- **Quiet Hours status:** The saved-state indicator remains green, and changes to light blue while Quiet Hours are currently active. It updates at the scheduled start and end times without needing to reopen Personalization.
 
-- **Mood logs:** Prevented duplicate entries when overlapping history refreshes return the same logs.
+- **24-hour time selection:** Quiet Hours now use a custom `HH:MM` selector. Click to select the hour or minute segment, type to edit it, or use the arrow keys to adjust it—without AM/PM controls or a dropdown.
 
-- **Card icons:** Habit Journey 🐾 · Weekly Reflection + AI Coach 📖 · Future Self Reflection 💌 · Tasks & Focus 📋 · Patterns & Progress 🌳 · A Small Daily Invitation 🍀
+- **Reminder popup:** When a reminder is due, its text appears in a popup with **Snooze 10 min** and **Dismiss**. Snooze is no longer on the reminder card, and simultaneous alerts are queued so they appear one at a time.
+
+- **Quiet Hours and reminders:** Reminders due during Quiet Hours wait until they end, with a live countdown. Turning Quiet Hours off releases waiting reminders immediately. If a 10-minute snooze would land during Quiet Hours, it waits until the quiet period ends and the card explains the delay.
+
+- **Popup readability and FAQ:** The popup’s “REMINDER” label is now white for better contrast. The FAQ reflects the updated popup controls and Quiet Hours behavior.
