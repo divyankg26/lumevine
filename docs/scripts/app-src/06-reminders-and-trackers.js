@@ -995,10 +995,15 @@ function updateSpotifyPlaylistUI() {
   const isDefault = currentSpotifyPlaylistId === DEFAULT_SPOTIFY_PLAYLIST_ID;
   if (resetButton) resetButton.disabled = isDefault || spotifyPlaylistSaveInFlight;
   if (status) {
-    status.textContent = isDefault
+    status.textContent = spotifyPlaylistLoadMessage || (isDefault
       ? "Playing Mood Booster by Spotify."
-      : "Playing your saved Spotify playlist.";
+      : "Playing your saved Spotify playlist.");
   }
+}
+
+function setSpotifyPlaylistLoadMessage(message = "") {
+  spotifyPlaylistLoadMessage = String(message || "");
+  updateSpotifyPlaylistUI();
 }
 
 function setSpotifyPlaylistId(playlistId) {
@@ -1047,35 +1052,53 @@ async function loadSpotifyPlaylist(userId) {
   }
   if (auth.currentUser?.uid !== safeUserId) return;
   const requestSequence = ++spotifyPlaylistLoadSequence;
+  setSpotifyPlaylistLoadMessage("Checking your saved playlist…");
   setSpotifyPlaylistId(DEFAULT_SPOTIFY_PLAYLIST_ID);
 
   try {
-    const setting = await fsGetDoc(doc(db, "users", safeUserId, "settings", "spotifyPlaylist"), "spotifyPlaylist");
+    const settingRef = doc(db, "users", safeUserId, "settings", "spotifyPlaylist");
+    let settingSnapshot = null;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        settingSnapshot = await getDocFromServer(settingRef);
+        break;
+      } catch (err) {
+        const code = String(err?.code || "").toLowerCase();
+        const canRetry = ["unavailable", "deadline-exceeded", "unauthenticated", "network-request-failed"]
+          .some((retryableCode) => code.includes(retryableCode));
+        if (!canRetry || attempt === 2) throw err;
+        await new Promise((resolve) => setTimeout(resolve, 350 * (attempt + 1)));
+        if (requestSequence !== spotifyPlaylistLoadSequence || auth.currentUser?.uid !== safeUserId) return;
+      }
+    }
     if (
       requestSequence !== spotifyPlaylistLoadSequence
       || auth.currentUser?.uid !== safeUserId
     ) return;
-    if (!setting.exists) return;
-
-    const playlistId = parseSpotifyPlaylistId(setting.data?.playlistId);
-    if (playlistId === LEGACY_DEFAULT_SPOTIFY_PLAYLIST_ID) {
-      await fsDeleteDoc(doc(db, "users", safeUserId, "settings", "spotifyPlaylist"));
-      if (
-        requestSequence !== spotifyPlaylistLoadSequence
-        || auth.currentUser?.uid !== safeUserId
-      ) return;
-      structuredLog("info", "spotify.playlist.legacy_default_removed", "Removed the retired default playlist override", { userId: safeUserId });
+    if (!settingSnapshot?.exists()) {
+      structuredLog("warn", "spotify.playlist.not_found", "No saved playlist setting exists for this account", { userId: safeUserId });
+      setSpotifyPlaylistLoadMessage("No custom playlist is saved to this account.");
       return;
     }
+
+    const settingData = settingSnapshot.data();
+    const validation = validateSchema("spotifyPlaylist", settingData);
+    if (!validation.ok) {
+      structuredLog("warn", "spotify.playlist.invalid_document", validation.errors.join("; "), { userId: safeUserId });
+    }
+    const playlistId = parseSpotifyPlaylistId(settingData?.playlistId);
     if (!playlistId) {
       structuredLog("warn", "spotify.playlist.invalid_saved_value", "Saved playlist setting is not a valid Spotify playlist ID", { userId: safeUserId });
+      setSpotifyPlaylistLoadMessage("The saved playlist setting is invalid. Save the playlist again.");
       showToast("Your saved Spotify playlist could not be opened. Check the playlist link and save it again.");
       return;
     }
+    setSpotifyPlaylistLoadMessage("");
     setSpotifyPlaylistId(playlistId);
   } catch (err) {
     if (requestSequence !== spotifyPlaylistLoadSequence || auth.currentUser?.uid !== safeUserId) return;
     structuredLog("warn", "spotify.playlist.load", err?.message || String(err), { userId: safeUserId });
+    setSpotifyPlaylistLoadMessage("Could not load your saved playlist from Firebase.");
     showToast("Your Spotify playlist could not be loaded from your account. Check your connection and try again.");
   }
 }
@@ -1137,22 +1160,26 @@ async function saveSpotifyPlaylist() {
   setSpotifyPlaylistError("");
   try {
     const playlistSettingRef = doc(db, "users", user.uid, "settings", "spotifyPlaylist");
-    await fsSetDoc(playlistSettingRef, {
+    await setDoc(playlistSettingRef, {
       playlistId,
       updatedAt: serverTimestamp()
-    }, "spotifyPlaylist", { merge: true });
+    }, { merge: true });
     if (auth.currentUser?.uid !== user.uid) return;
-    const savedSetting = await fsGetDoc(playlistSettingRef, "spotifyPlaylist");
+    const savedSnapshot = await getDocFromServer(playlistSettingRef);
     if (auth.currentUser?.uid !== user.uid) return;
-    const savedPlaylistId = parseSpotifyPlaylistId(savedSetting.data?.playlistId);
-    if (!savedSetting.exists || savedPlaylistId !== playlistId) {
+    const savedPlaylistId = savedSnapshot.exists()
+      ? parseSpotifyPlaylistId(savedSnapshot.data()?.playlistId)
+      : "";
+    if (savedPlaylistId !== playlistId) {
       throw new Error("Spotify playlist setting did not match the saved value.");
     }
+    setSpotifyPlaylistLoadMessage("");
     setSpotifyPlaylistId(savedPlaylistId);
     closeSpotifyPlaylistModal(null, true);
     showToast("Your Spotify playlist is saved to your account.");
   } catch (err) {
     structuredLog("error", "spotify.playlist.save", err?.message || String(err), { userId: user.uid });
+    setSpotifyPlaylistLoadMessage("Playlist save could not be confirmed in Firebase.");
     setSpotifyPlaylistError("The playlist could not be confirmed in your account. Check your connection and try again.");
   } finally {
     spotifyPlaylistSaveInFlight = false;

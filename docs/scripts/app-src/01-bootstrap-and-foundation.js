@@ -87,9 +87,9 @@ let transferDb = null;
 const IMPORT_SECURITY_ALERT_TYPE = "source_snapshot_imported";
 const PENDING_REQUEST_LOGIN_ALERT_FLAG_KEY = "lumevine_pending_request_login_alert";
 const DEFAULT_SPOTIFY_PLAYLIST_ID = "37i9dQZF1DX3rxVfibe1L0";
-const LEGACY_DEFAULT_SPOTIFY_PLAYLIST_ID = "0AVhM00sk7M5TKVFgK5xKd";
 let currentSpotifyPlaylistId = DEFAULT_SPOTIFY_PLAYLIST_ID;
 let spotifyPlaylistLoadSequence = 0;
+let spotifyPlaylistLoadMessage = "";
 let spotifyPlaylistSaveInFlight = false;
 let spotifyPlaylistSaveCompletion = null;
 let spotifyPlaylistSaveUserId = "";
@@ -2788,6 +2788,7 @@ async function clearAllAccountData() {
     }
     spotifyPlaylistLoadSequence += 1;
     setSpotifyPlaylistId(DEFAULT_SPOTIFY_PLAYLIST_ID);
+    setSpotifyPlaylistLoadMessage("");
     closeSpotifyPlaylistModal(null, true);
     if (bedtimeReminderModal) bedtimeReminderModal.style.display = "none";
     challengeResultElement.innerText = "";
@@ -2918,6 +2919,7 @@ try {
 
         if (lastAuthenticatedUserId && lastAuthenticatedUserId !== user.uid) {
           setSpotifyPlaylistId(DEFAULT_SPOTIFY_PLAYLIST_ID);
+          setSpotifyPlaylistLoadMessage("");
         }
         if (signInModal) signInModal.style.display = "none";
         showDashboardLoadingShell();
@@ -2994,6 +2996,7 @@ try {
         stopFirestoreConnectivityMonitor();
         spotifyPlaylistLoadSequence += 1;
         setSpotifyPlaylistId(DEFAULT_SPOTIFY_PLAYLIST_ID);
+        setSpotifyPlaylistLoadMessage("");
         closeSpotifyPlaylistModal(null, true);
         bedtimeSettings = { timeText: "", enabled: false };
         bedtimeReminderLastTriggeredKey = "";
