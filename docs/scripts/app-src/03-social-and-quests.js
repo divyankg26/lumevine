@@ -854,8 +854,7 @@ async function saveAiProfileEdits() {
     return;
   }
 
-  closeAiProfileEditor();
-  showToast("AI memory updated.");
+  showToast("AI memory saved. You can continue editing or close when you’re done.");
 }
 
 function isAiUserProfileQuestion(inputText) {
@@ -1149,6 +1148,7 @@ let aiAbuseCooldownTemplate = "";
 let reminderSubmitting = false;
 let taskSubmitting = false;
 let moodSubmitting = false;
+let moodLoadSequence = 0;
 let waterSubmitting = false;
 let sleepSubmitting = false;
 let gratitudeSubmitting = false;

@@ -187,7 +187,6 @@ const localAiDownloadFiles = new Map();
 let localAiCachedFiles = null;
 let localAiLastProgressMessage = "";
 let localAiLastProgressPercentage = 0;
-let localAiMaximumProgressPercentage = 0;
 
 function updateOfflineAiBadge() {
   const badge = document.getElementById("aiOfflineBadge");
@@ -392,17 +391,11 @@ function setDashboardAiProgress(message, percentage = null, isComplete = false) 
   heading.textContent = "Getting your on-device AI ready";
   caption.textContent = message;
   const requestedPercentage = Number(percentage);
-  let boundedPercentage = Number.isFinite(requestedPercentage)
+  const boundedPercentage = Number.isFinite(requestedPercentage)
     ? Math.min(100, Math.max(0, Math.round(requestedPercentage)))
     : 0;
   if (isComplete) {
-    localAiMaximumProgressPercentage = 100;
-  } else {
-    localAiMaximumProgressPercentage = Math.max(
-      localAiMaximumProgressPercentage,
-      Math.min(99, boundedPercentage)
-    );
-    boundedPercentage = localAiMaximumProgressPercentage;
+    localAiLastProgressPercentage = 100;
   }
   const overallPercentage = isComplete
     ? 100
@@ -418,7 +411,6 @@ function resetDashboardLoadingProgress() {
   stopDashboardLoadingMessageSequence();
   localAiLastProgressMessage = "";
   localAiLastProgressPercentage = 0;
-  localAiMaximumProgressPercentage = 0;
 
   const heading = document.getElementById("dashboardLoadingMessage");
   const caption = document.getElementById("dashboardLoadingCaption");
@@ -625,26 +617,30 @@ function handleLocalAiProgress(progress = {}) {
   const fileCountMessage = totalFiles
     ? `${completedFiles} of ${totalFiles} files ready`
     : "Preparing model files";
-  const rawPercentage = Number(progress.progress);
-  const percentage = Number.isFinite(rawPercentage)
-    ? rawPercentage
-    : fileProgress.total > 0
-      ? (fileProgress.loaded / fileProgress.total) * 100
-      : status === "done" ? 100 : 0;
+  if (status === "progress_total") {
+    const aggregatePercentage = Number(progress.progress);
+    if (Number.isFinite(aggregatePercentage)) {
+      const boundedPercentage = Math.min(100, Math.max(0, aggregatePercentage));
+      setDashboardAiProgress(`Downloading AI model · ${Math.round(boundedPercentage)}%`, boundedPercentage);
+    }
+    return;
+  }
+  if (status === "progress") return;
+
   const message = status === "done"
     ? fileProgress.cached
       ? `Loaded “${fileLabel}” from cache · ${fileCountMessage}`
       : localAiCachedFiles
         ? `Downloaded “${fileLabel}” · ${fileCountMessage}`
         : `Loaded “${fileLabel}” · ${fileCountMessage}`
-    : status === "progress" || status === "initiate" || status === "download"
+    : status === "initiate" || status === "download"
       ? fileProgress.cached
         ? `Loading cached AI file “${fileLabel}” · ${fileCountMessage}`
         : localAiCachedFiles
           ? `Downloading “${fileLabel}” · ${fileCountMessage}`
           : `Loading AI file “${fileLabel}” · ${fileCountMessage}`
       : `Loading AI model · ${fileCountMessage}`;
-  setDashboardAiProgress(message, percentage);
+  setDashboardAiProgress(message, localAiLastProgressPercentage);
 }
 
 function notifyLocalAiFallbackIfNeeded() {
@@ -718,7 +714,6 @@ function initializeLocalAiModel(options = {}) {
   localAiFallbackNoticePending = false;
   localAiOfflineMode = keepOfflineUntilReady;
   localAiInitializationFailed = false;
-  localAiMaximumProgressPercentage = 0;
   localAiDownloadFiles.clear();
   localAiCachedFiles = null;
   updateOfflineAiBadge();

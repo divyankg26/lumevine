@@ -886,8 +886,19 @@ body.clear-data-locked{
 }
 
 .dashboard-loading-track.is-ai-loading span{
-  background:linear-gradient(90deg,var(--primary),var(--accent));
-  box-shadow:0 0 12px var(--accent);
+  background:linear-gradient(
+    90deg,
+    var(--accent),
+    color-mix(in srgb,var(--accent) 78%,#fff),
+    color-mix(in srgb,var(--accent) 58%,#fff)
+  );
+  background:linear-gradient(
+    90deg,
+    hsl(from var(--accent) h 96% 62%),
+    hsl(from var(--accent) h 100% 70%),
+    hsl(from var(--accent) h 100% 78%)
+  );
+  box-shadow:0 0 14px hsl(from var(--accent) h 96% 62% / .7);
   animation:none;
 }
 

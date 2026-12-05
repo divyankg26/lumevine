@@ -2530,6 +2530,11 @@ async function clearAllAccountData() {
       }
       return;
     }
+    if (aiChatSubmitting || aiChatClearInProgress) {
+      showToast("Wait for the AI conversation to finish before clearing all data.");
+      return;
+    }
+    aiChatClearInProgress = true;
 
     if (clearDataBtn) clearDataBtn.disabled = true;
     setClearDataLock(true);
@@ -2696,7 +2701,7 @@ async function clearAllAccountData() {
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "minimumDayPlan")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/minimumDayPlan` }));
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "reminderQuietHours")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/reminderQuietHours` }));
     clearReminderQuietHoursDraft(user.uid);
-    await fsDeleteDoc(doc(db, "users", user.uid, "settings", "aiMemory")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/aiMemory` }));
+    await fsDeleteDoc(doc(db, "users", user.uid, "settings", "aiMemory"));
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "spotifyPlaylist"));
     await fsDeleteDoc(doc(db, "users", user.uid, "settings", "startupUsage")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/settings/startupUsage` }));
     await fsDeleteDoc(doc(db, "users", user.uid, "insights", "barGraphs")).catch((err) => structuredLog('warn', 'fs.delete.silent', err?.message || String(err), { path: `users/${user?.uid}/insights/barGraphs` }));
@@ -2758,9 +2763,10 @@ async function clearAllAccountData() {
     moodLogs.innerHTML = "";
     chat.innerHTML = "";
     resetAiUserProfile();
-    aiSessionState.memoryPairs.length = 0;
+    resetAiConversationContext();
     taskList.innerHTML = "";
     reminders.innerHTML = "";
+    moodLoadSequence += 1;
     gratitudeLoadSequence += 1;
     gratitudeLogs.innerHTML = "";
     if (friendRequestsList) friendRequestsList.innerHTML = "";
@@ -2853,6 +2859,8 @@ async function clearAllAccountData() {
       loadMinimumDayPlan(user.uid)
     ]);
 
+    resetAiUserProfile();
+    resetAiConversationContext();
     renderStartupBehaviorMemory();
     burnoutRadarDataReady = true;
     updateBurnoutRadarUI();
@@ -2867,6 +2875,7 @@ async function clearAllAccountData() {
     notifyFirestoreError(err);
   } finally {
     setClearDataLock(false);
+    aiChatClearInProgress = false;
     clearAllDataInProgress = false;
     updateClearDataButtonState();
   }
@@ -3024,6 +3033,7 @@ try {
         accountBtn.style.display = "none";
         moodLogs.innerHTML = "";
         chat.innerHTML = "";
+        moodLoadSequence += 1;
         setAiClearButtonState(false);
         taskList.innerHTML = "";
         reminders.innerHTML = "";

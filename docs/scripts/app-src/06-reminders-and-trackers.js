@@ -1342,6 +1342,7 @@ async function deleteMoodLog(moodId) {
 }
 
 async function loadMoods(userId) {
+  const loadSequence = ++moodLoadSequence;
   moodLogs.innerHTML = "";
   moodHistory.length = 0;
   moodEntryIds.length = 0;
@@ -1349,7 +1350,7 @@ async function loadMoods(userId) {
 
   try {
     const snapshot = await getDocs(collection(db, "users", userId, "moods"));
-    if (!isActiveDataLoadUser(userId)) return;
+    if (loadSequence !== moodLoadSequence || !isActiveDataLoadUser(userId)) return;
     const docs = snapshot.docs
       .map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }))
       .sort((a, b) => {
@@ -1376,7 +1377,7 @@ async function loadMoods(userId) {
     updateMoodLimitUI();
     updateInsights();
   } catch (err) {
-    if (!isActiveDataLoadUser(userId)) return;
+    if (loadSequence !== moodLoadSequence || !isActiveDataLoadUser(userId)) return;
     setEmptyState(moodLogs, getRandomEmptyMessage("mood", "No mood logs yet — one check-in is enough to start."));
     notifyFirestoreError(err);
   }

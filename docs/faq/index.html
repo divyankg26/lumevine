@@ -1257,16 +1257,19 @@
         <div class="answer">
           <p>
             The AI Companion can chat about everyday topics, help you think
-            through routines or goals, respond to casual messages, and use
-            relevant context from earlier conversations. The on-device model
-            generates general replies; supported app actions are handled by
-            Lumevine's local app code.
+            through questions, and respond to casual messages. The on-device
+            ONNX model receives your current message and, when relevant, a
+            selected recent exchange from the same chat. It is not given your
+            dashboard or tracker data.
           </p>
           <p>
-            Some supported requests can add tasks, log wellness entries, or set
-            reminders. The app confirms the result; the model itself does not
-            write account data. It can still make mistakes, so treat general
-            replies as suggestions rather than facts.
+            Recognized requests to add a task, log mood, water, sleep, or
+            gratitude, or set a reminder are handled separately by Lumevine's
+            local app code. The app confirms whether the action succeeded with
+            a short reply, such as “Mood logged as happy” or “Sleep logged:
+            7.5 hours”; water replies use the unit you logged. The ONNX model
+            does not write account data. General model replies can still be
+            inaccurate or off-topic.
           </p>
         </div>
       </details>
@@ -1275,14 +1278,33 @@
         <summary>Can the AI Companion see my mood, sleep, and hydration logs?</summary>
         <div class="answer">
           <p>
-            The AI Companion can use the context supplied by the app and the
-            information you share in conversation. It does not automatically
-            turn every private tracker entry into a complete report, so its
-            understanding may be limited to the available context.
+            The ONNX model is not sent your dashboard, mood, sleep, water, or
+            other tracker entries. It receives the message you send and may
+            receive one selected recent chat exchange when it is relevant. If
+            you include tracker details in a message, that text can be part of
+            the conversation sent to the on-device model.
+          </p>
+          <p>
+            Recognized requests to log or check supported information are
+            handled separately by Lumevine's local app code; this does not
+            give the ONNX model access to your tracker history.
           </p>
           <p>
             Do not paste passwords, verification codes, or information you
             would not want included in an AI conversation.
+          </p>
+        </div>
+      </details>
+
+      <details class="faq-item">
+        <summary>Why might the AI bring up wellness or routines when I did not ask?</summary>
+        <div class="answer">
+          <p>
+            The ONNX model can sometimes produce an unrelated or unexpected
+            follow-up. The app does not send it dashboard or tracker data or
+            add an app-specific wellness prompt to its request; the model may
+            still generate off-topic text on its own. You can steer the
+            conversation back by telling it what you would like to discuss.
           </p>
         </div>
       </details>
