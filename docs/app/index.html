@@ -20,16 +20,18 @@
   (function () {
     try {
       var theme = localStorage.getItem("lumevine_theme_last");
-      if (theme === "glacier" || theme === "nature" || theme === "burgundy") {
+      var legacyThemes = { burgundy: "orchid", glacier: "mist", nature: "moss" };
+      theme = legacyThemes[theme] || theme;
+      if (theme === "orchid" || theme === "mist" || theme === "moss") {
         document.documentElement.dataset.theme = theme;
       }
     } catch (_) {}
   }());
 </script>
 
-<link rel="stylesheet" href="../styles/base.css?v=20261204-1">
+<link rel="stylesheet" href="../styles/base.css?v=20261205-1">
 <link rel="stylesheet" href="../styles/layout.css?v=20261204-2">
-<link rel="stylesheet" href="../styles/components.css?v=20261204-9">
+<link rel="stylesheet" href="../styles/components.css?v=20261205-1">
 <link rel="stylesheet" href="../styles/responsive.css?v=20261202-1">
 </head>
 <body>
@@ -1012,6 +1014,6 @@
     if (terms && legalTerms) legalTerms.innerHTML = terms.innerHTML;
   })();
 </script>
-<script src="../scripts/app.js?v=20261204-30"></script>
+<script src="../scripts/app.js?v=20261205-4"></script>
 </body>
 </html>

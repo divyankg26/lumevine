@@ -1096,7 +1096,6 @@ const FRIEND_REQUEST_EXPIRY_MS = 3 * 24 * 60 * 60 * 1000;
 const REMINDER_MAX_MINUTES = 525600;
 const REMINDER_MAX_TEXT_LENGTH = 140;
 const SLEEP_DAILY_LIMIT = 8;
-const STARTUP_REPORT_WEEKLY_LIMIT = 1;
 const MAX_REMINDER_ENTRIES = 500;
 const MAX_TASK_ENTRIES = 1500;
 const MAX_GRATITUDE_ENTRIES = 1200;
@@ -1257,10 +1256,6 @@ const REMINDER_ALERT_REPEAT_GAP_MS = 700;
 const AI_ABUSE_COOLDOWN_MS = 2 * 60 * 1000;
 const AI_ABUSE_TERMS = ["fuck", "fuk", "fucc", "shit", "bitch", "asshole", "bastard", "motherfucker", "niga", "fucker"];
 
-let startupWeeklyReportCache = "";
-let startupReportGeneratedOnce = false;
-let startupUsageState = getDefaultStartupUsageState();
-
 function getDefaultDailyRoutineState() {
   return {
     entries: [],
@@ -1363,98 +1358,6 @@ function getDailyRoutineActivityAction(label) {
     return "Get up at a pace that feels comfortable and begin your morning routine.";
   }
   return `Make time for ${normalizedLabel} in a way that feels comfortable.`;
-}
-
-function getStartupWeekKey(dateValue = getServerNowDate()) {
-  const date = toDateSafe(dateValue) || getServerNowDate();
-  const sunday = new Date(date);
-  sunday.setUTCHours(0, 0, 0, 0);
-  sunday.setUTCDate(sunday.getUTCDate() - sunday.getUTCDay());
-  return dateToKey(sunday) || getTodayKey();
-}
-
-function getDefaultStartupUsageState() {
-  return {
-    reportWeekKey: getStartupWeekKey(),
-    reportCount: 0,
-    reportLines: []
-  };
-}
-
-function normalizeStartupUsageState(input) {
-  const source = input && typeof input === "object" ? input : {};
-  const normalized = {
-    reportWeekKey: String(source.reportWeekKey || getStartupWeekKey()),
-    reportCount: Math.max(0, Number(source.reportCount) || 0),
-    reportLines: Array.isArray(source.reportLines)
-      ? source.reportLines.map((line) => String(line || "")).filter(Boolean).slice(0, 20)
-      : []
-  };
-
-  if (normalized.reportWeekKey !== getStartupWeekKey()) {
-    normalized.reportWeekKey = getStartupWeekKey();
-    normalized.reportCount = 0;
-    normalized.reportLines = [];
-  }
-
-  return normalized;
-}
-
-async function saveStartupUsageState(userId) {
-  if (!userId) return;
-  try {
-    await setDoc(doc(db, "users", userId, "settings", "startupUsage"), {
-      ...startupUsageState,
-      updatedAt: serverTimestamp()
-    }, { merge: true });
-  } catch (err) {
-    notifyFirestoreError(err);
-  }
-}
-
-async function loadStartupUsageState(userId) {
-  startupUsageState = getDefaultStartupUsageState();
-  if (!userId) return;
-
-  let changed = false;
-  try {
-    const snapshot = await fsGetDoc(doc(db, "users", userId, "settings", "startupUsage"), 'startupUsage');
-    if (snapshot.exists) {
-      const raw = snapshot.data || {};
-      startupUsageState = normalizeStartupUsageState(raw);
-      startupWeeklyReportCache = startupUsageState.reportLines;
-      startupReportGeneratedOnce = startupWeeklyReportCache.length > 0;
-      changed = String(raw?.reportWeekKey || "") !== startupUsageState.reportWeekKey
-        || Number(raw?.reportCount) !== startupUsageState.reportCount
-        || JSON.stringify(raw?.reportLines || []) !== JSON.stringify(startupUsageState.reportLines);
-    } else {
-      changed = true;
-    }
-  } catch (err) {
-    notifyFirestoreError(err);
-    return;
-  }
-
-  if (changed) await saveStartupUsageState(userId);
-  refreshStartupFeatures();
-}
-
-async function ensureStartupUsageCurrent(userId) {
-  if (!userId) return;
-  let changed = false;
-
-  const weekKey = getStartupWeekKey();
-
-  if (startupUsageState.reportWeekKey !== weekKey) {
-    startupUsageState.reportWeekKey = weekKey;
-    startupUsageState.reportCount = 0;
-    startupUsageState.reportLines = [];
-    startupWeeklyReportCache = "";
-    startupReportGeneratedOnce = false;
-    changed = true;
-  }
-
-  if (changed) await saveStartupUsageState(userId);
 }
 
 const SUCCESS_CHEERS = [
@@ -1852,16 +1755,8 @@ function getDailyResetCountdownText() {
   return formatCountdownClock(getMillisecondsUntilNextMidnight());
 }
 
-function getWeeklyResetCountdownText() {
-  return formatWeeklyResetCountdown(getMillisecondsUntilNextSundayMidnight());
-}
-
 function buildDailyLimitCountdownMessage(baseText) {
   return `${baseText}. Resets in ${getDailyResetCountdownText()}.`;
-}
-
-function buildWeeklyLimitCountdownMessage(baseText) {
-  return `${baseText}. Resets in ${getWeeklyResetCountdownText()}.`;
 }
 
 function getAiAbuseCooldownRemainingMs() {

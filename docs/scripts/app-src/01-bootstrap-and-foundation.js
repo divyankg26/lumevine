@@ -408,14 +408,6 @@ const FIRESTORE_SCHEMAS = {
       updatedAt: 'timestamp'
     }
   },
-  startupUsage: {
-    types: {
-      reportWeekKey: 'string',
-      reportCount: 'number',
-      reportLines: 'array',
-      updatedAt: 'timestamp'
-    }
-  },
   dailyRoutine: {
     types: {
       source: 'string',
@@ -1091,23 +1083,28 @@ const guideDots = document.getElementById("guideDots");
 const guidePrevBtn = document.getElementById("guidePrevBtn");
 
 const LUMEVINE_THEMES = {
-  burgundy: {
+  orchid: {
     label: "Orchid",
     description: "Reflect",
     swatch: "linear-gradient(145deg,#D7B7D5,#7C3A62 72%)"
   },
-  glacier: {
+  mist: {
     label: "Mist",
     description: "Restore",
     swatch: "linear-gradient(145deg,#E2F7FF,#7BB9DF 72%)"
   },
-  nature: {
+  moss: {
     label: "Moss",
     description: "Ground",
     swatch: "linear-gradient(145deg,#E6F0D9,#7EA98D 72%)"
   }
 };
-const DEFAULT_THEME = "burgundy";
+const LEGACY_THEME_ALIASES = {
+  burgundy: "orchid",
+  glacier: "mist",
+  nature: "moss"
+};
+const DEFAULT_THEME = "orchid";
 let themeSetupUserId = "";
 let themeSetupResolve = null;
 let themeSetupPromise = null;
@@ -1115,7 +1112,8 @@ let themeSelectionInProgress = false;
 let themeSelectionRevision = 0;
 
 function normalizeTheme(theme) {
-  const normalized = String(theme || "").trim().toLowerCase();
+  const requestedTheme = String(theme || "").trim().toLowerCase();
+  const normalized = LEGACY_THEME_ALIASES[requestedTheme] || requestedTheme;
   return Object.prototype.hasOwnProperty.call(LUMEVINE_THEMES, normalized) ? normalized : "";
 }
 
@@ -1520,11 +1518,7 @@ const dailyRoutineDeleteBtn = document.getElementById("dailyRoutineDeleteBtn");
 const dailyRoutineDeleteModal = document.getElementById("dailyRoutineDeleteModal");
 const dailyRoutineDeleteSelect = document.getElementById("dailyRoutineDeleteSelect");
 const dailyRoutineDeleteError = document.getElementById("dailyRoutineDeleteError");
-const startupWeeklyReportText = document.getElementById("startupWeeklyReportText");
-const startupGenerateReportBtn = document.getElementById("startupGenerateReportBtn");
-const startupClearReportBtn = document.getElementById("startupClearReportBtn");
 const startupBehaviorMemory = document.getElementById("startupBehaviorMemory");
-const startupReportResetCountdown = document.getElementById("startupReportResetCountdown");
 
 const appDialogQueue = [];
 let activeAppDialog = null;
@@ -2852,11 +2846,11 @@ async function clearAllAccountData() {
       loadWeeklyTargets(user.uid),
       loadRescueEvents(user.uid),
       loadHabitQuest(user.uid),
-      loadStartupUsageState(user.uid),
       loadDailyRoutine(user.uid),
       loadMinimumDayPlan(user.uid)
     ]);
 
+    renderStartupBehaviorMemory();
     burnoutRadarDataReady = true;
     updateBurnoutRadarUI();
     updateClearDataButtonState();
@@ -3058,12 +3052,9 @@ try {
         weeklyQuestUsedIds = [];
         questCompletedDateKeys = [];
         weeklyTargets = { waterGoal: 0, sleepTarget: 8, taskTarget: 5 };
-        startupWeeklyReportCache = "";
-        startupReportGeneratedOnce = false;
-        startupUsageState = getDefaultStartupUsageState();
         dailyRoutineState = getDefaultDailyRoutineState();
         renderDailyRoutine();
-        refreshStartupFeatures();
+        renderStartupBehaviorMemory();
         if (weeklyRange) weeklyRange.innerText = "A gentle look at the past 7 days";
         if (weeklyTargetsDisplay) weeklyTargetsDisplay.innerText = "Your intentions: Water -, Sleep -, Tasks -";
         if (weeklyImproved) weeklyImproved.innerHTML = "";
@@ -4098,7 +4089,6 @@ async function initializeAuthenticatedSessionCore(user) {
     loadReminders(user.uid),
     loadWeeklyTargets(user.uid),
     loadHabitQuest(user.uid),
-    loadStartupUsageState(user.uid),
     loadDailyRoutine(user.uid),
     loadMinimumDayPlan(user.uid),
     loadMusicSessions(user.uid),
@@ -4134,6 +4124,7 @@ async function initializeAuthenticatedSessionCore(user) {
     await forceSyncFriendProfileFromLocalSnapshot(activeUser);
     await loadFriendsInsights(activeUser.uid);
     if (auth.currentUser?.uid !== user.uid) return;
+    renderStartupBehaviorMemory();
     completeDashboardLoadingProgress();
     await new Promise((resolve) => setTimeout(resolve, 450));
     if (auth.currentUser?.uid !== user.uid) return;

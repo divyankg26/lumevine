@@ -408,14 +408,6 @@ const FIRESTORE_SCHEMAS = {
       updatedAt: 'timestamp'
     }
   },
-  startupUsage: {
-    types: {
-      reportWeekKey: 'string',
-      reportCount: 'number',
-      reportLines: 'array',
-      updatedAt: 'timestamp'
-    }
-  },
   dailyRoutine: {
     types: {
       source: 'string',
@@ -1091,23 +1083,28 @@ const guideDots = document.getElementById("guideDots");
 const guidePrevBtn = document.getElementById("guidePrevBtn");
 
 const LUMEVINE_THEMES = {
-  burgundy: {
+  orchid: {
     label: "Orchid",
     description: "Reflect",
     swatch: "linear-gradient(145deg,#D7B7D5,#7C3A62 72%)"
   },
-  glacier: {
+  mist: {
     label: "Mist",
     description: "Restore",
     swatch: "linear-gradient(145deg,#E2F7FF,#7BB9DF 72%)"
   },
-  nature: {
+  moss: {
     label: "Moss",
     description: "Ground",
     swatch: "linear-gradient(145deg,#E6F0D9,#7EA98D 72%)"
   }
 };
-const DEFAULT_THEME = "burgundy";
+const LEGACY_THEME_ALIASES = {
+  burgundy: "orchid",
+  glacier: "mist",
+  nature: "moss"
+};
+const DEFAULT_THEME = "orchid";
 let themeSetupUserId = "";
 let themeSetupResolve = null;
 let themeSetupPromise = null;
@@ -1115,7 +1112,8 @@ let themeSelectionInProgress = false;
 let themeSelectionRevision = 0;
 
 function normalizeTheme(theme) {
-  const normalized = String(theme || "").trim().toLowerCase();
+  const requestedTheme = String(theme || "").trim().toLowerCase();
+  const normalized = LEGACY_THEME_ALIASES[requestedTheme] || requestedTheme;
   return Object.prototype.hasOwnProperty.call(LUMEVINE_THEMES, normalized) ? normalized : "";
 }
 
@@ -1520,11 +1518,7 @@ const dailyRoutineDeleteBtn = document.getElementById("dailyRoutineDeleteBtn");
 const dailyRoutineDeleteModal = document.getElementById("dailyRoutineDeleteModal");
 const dailyRoutineDeleteSelect = document.getElementById("dailyRoutineDeleteSelect");
 const dailyRoutineDeleteError = document.getElementById("dailyRoutineDeleteError");
-const startupWeeklyReportText = document.getElementById("startupWeeklyReportText");
-const startupGenerateReportBtn = document.getElementById("startupGenerateReportBtn");
-const startupClearReportBtn = document.getElementById("startupClearReportBtn");
 const startupBehaviorMemory = document.getElementById("startupBehaviorMemory");
-const startupReportResetCountdown = document.getElementById("startupReportResetCountdown");
 
 const appDialogQueue = [];
 let activeAppDialog = null;
@@ -2852,11 +2846,11 @@ async function clearAllAccountData() {
       loadWeeklyTargets(user.uid),
       loadRescueEvents(user.uid),
       loadHabitQuest(user.uid),
-      loadStartupUsageState(user.uid),
       loadDailyRoutine(user.uid),
       loadMinimumDayPlan(user.uid)
     ]);
 
+    renderStartupBehaviorMemory();
     burnoutRadarDataReady = true;
     updateBurnoutRadarUI();
     updateClearDataButtonState();
@@ -3058,12 +3052,9 @@ try {
         weeklyQuestUsedIds = [];
         questCompletedDateKeys = [];
         weeklyTargets = { waterGoal: 0, sleepTarget: 8, taskTarget: 5 };
-        startupWeeklyReportCache = "";
-        startupReportGeneratedOnce = false;
-        startupUsageState = getDefaultStartupUsageState();
         dailyRoutineState = getDefaultDailyRoutineState();
         renderDailyRoutine();
-        refreshStartupFeatures();
+        renderStartupBehaviorMemory();
         if (weeklyRange) weeklyRange.innerText = "A gentle look at the past 7 days";
         if (weeklyTargetsDisplay) weeklyTargetsDisplay.innerText = "Your intentions: Water -, Sleep -, Tasks -";
         if (weeklyImproved) weeklyImproved.innerHTML = "";
@@ -4098,7 +4089,6 @@ async function initializeAuthenticatedSessionCore(user) {
     loadReminders(user.uid),
     loadWeeklyTargets(user.uid),
     loadHabitQuest(user.uid),
-    loadStartupUsageState(user.uid),
     loadDailyRoutine(user.uid),
     loadMinimumDayPlan(user.uid),
     loadMusicSessions(user.uid),
@@ -4134,6 +4124,7 @@ async function initializeAuthenticatedSessionCore(user) {
     await forceSyncFriendProfileFromLocalSnapshot(activeUser);
     await loadFriendsInsights(activeUser.uid);
     if (auth.currentUser?.uid !== user.uid) return;
+    renderStartupBehaviorMemory();
     completeDashboardLoadingProgress();
     await new Promise((resolve) => setTimeout(resolve, 450));
     if (auth.currentUser?.uid !== user.uid) return;
@@ -10665,7 +10656,6 @@ const FRIEND_REQUEST_EXPIRY_MS = 3 * 24 * 60 * 60 * 1000;
 const REMINDER_MAX_MINUTES = 525600;
 const REMINDER_MAX_TEXT_LENGTH = 140;
 const SLEEP_DAILY_LIMIT = 8;
-const STARTUP_REPORT_WEEKLY_LIMIT = 1;
 const MAX_REMINDER_ENTRIES = 500;
 const MAX_TASK_ENTRIES = 1500;
 const MAX_GRATITUDE_ENTRIES = 1200;
@@ -10826,10 +10816,6 @@ const REMINDER_ALERT_REPEAT_GAP_MS = 700;
 const AI_ABUSE_COOLDOWN_MS = 2 * 60 * 1000;
 const AI_ABUSE_TERMS = ["fuck", "fuk", "fucc", "shit", "bitch", "asshole", "bastard", "motherfucker", "niga", "fucker"];
 
-let startupWeeklyReportCache = "";
-let startupReportGeneratedOnce = false;
-let startupUsageState = getDefaultStartupUsageState();
-
 function getDefaultDailyRoutineState() {
   return {
     entries: [],
@@ -10932,98 +10918,6 @@ function getDailyRoutineActivityAction(label) {
     return "Get up at a pace that feels comfortable and begin your morning routine.";
   }
   return `Make time for ${normalizedLabel} in a way that feels comfortable.`;
-}
-
-function getStartupWeekKey(dateValue = getServerNowDate()) {
-  const date = toDateSafe(dateValue) || getServerNowDate();
-  const sunday = new Date(date);
-  sunday.setUTCHours(0, 0, 0, 0);
-  sunday.setUTCDate(sunday.getUTCDate() - sunday.getUTCDay());
-  return dateToKey(sunday) || getTodayKey();
-}
-
-function getDefaultStartupUsageState() {
-  return {
-    reportWeekKey: getStartupWeekKey(),
-    reportCount: 0,
-    reportLines: []
-  };
-}
-
-function normalizeStartupUsageState(input) {
-  const source = input && typeof input === "object" ? input : {};
-  const normalized = {
-    reportWeekKey: String(source.reportWeekKey || getStartupWeekKey()),
-    reportCount: Math.max(0, Number(source.reportCount) || 0),
-    reportLines: Array.isArray(source.reportLines)
-      ? source.reportLines.map((line) => String(line || "")).filter(Boolean).slice(0, 20)
-      : []
-  };
-
-  if (normalized.reportWeekKey !== getStartupWeekKey()) {
-    normalized.reportWeekKey = getStartupWeekKey();
-    normalized.reportCount = 0;
-    normalized.reportLines = [];
-  }
-
-  return normalized;
-}
-
-async function saveStartupUsageState(userId) {
-  if (!userId) return;
-  try {
-    await setDoc(doc(db, "users", userId, "settings", "startupUsage"), {
-      ...startupUsageState,
-      updatedAt: serverTimestamp()
-    }, { merge: true });
-  } catch (err) {
-    notifyFirestoreError(err);
-  }
-}
-
-async function loadStartupUsageState(userId) {
-  startupUsageState = getDefaultStartupUsageState();
-  if (!userId) return;
-
-  let changed = false;
-  try {
-    const snapshot = await fsGetDoc(doc(db, "users", userId, "settings", "startupUsage"), 'startupUsage');
-    if (snapshot.exists) {
-      const raw = snapshot.data || {};
-      startupUsageState = normalizeStartupUsageState(raw);
-      startupWeeklyReportCache = startupUsageState.reportLines;
-      startupReportGeneratedOnce = startupWeeklyReportCache.length > 0;
-      changed = String(raw?.reportWeekKey || "") !== startupUsageState.reportWeekKey
-        || Number(raw?.reportCount) !== startupUsageState.reportCount
-        || JSON.stringify(raw?.reportLines || []) !== JSON.stringify(startupUsageState.reportLines);
-    } else {
-      changed = true;
-    }
-  } catch (err) {
-    notifyFirestoreError(err);
-    return;
-  }
-
-  if (changed) await saveStartupUsageState(userId);
-  refreshStartupFeatures();
-}
-
-async function ensureStartupUsageCurrent(userId) {
-  if (!userId) return;
-  let changed = false;
-
-  const weekKey = getStartupWeekKey();
-
-  if (startupUsageState.reportWeekKey !== weekKey) {
-    startupUsageState.reportWeekKey = weekKey;
-    startupUsageState.reportCount = 0;
-    startupUsageState.reportLines = [];
-    startupWeeklyReportCache = "";
-    startupReportGeneratedOnce = false;
-    changed = true;
-  }
-
-  if (changed) await saveStartupUsageState(userId);
 }
 
 const SUCCESS_CHEERS = [
@@ -11421,16 +11315,8 @@ function getDailyResetCountdownText() {
   return formatCountdownClock(getMillisecondsUntilNextMidnight());
 }
 
-function getWeeklyResetCountdownText() {
-  return formatWeeklyResetCountdown(getMillisecondsUntilNextSundayMidnight());
-}
-
 function buildDailyLimitCountdownMessage(baseText) {
   return `${baseText}. Resets in ${getDailyResetCountdownText()}.`;
-}
-
-function buildWeeklyLimitCountdownMessage(baseText) {
-  return `${baseText}. Resets in ${getWeeklyResetCountdownText()}.`;
 }
 
 function getAiAbuseCooldownRemainingMs() {
@@ -14493,15 +14379,6 @@ function updateStartupResetCountdownNotes() {
     wellnessScoreResetCountdown.innerText = `Daily wellness score reset in ${formatCountdownClock(dailyRemaining)}`;
   }
 
-  if (startupReportResetCountdown) {
-    const reportLimited = (Number(startupUsageState?.reportCount) || 0) >= STARTUP_REPORT_WEEKLY_LIMIT;
-    if (reportLimited) {
-      const weeklyRemaining = getMillisecondsUntilNextSundayMidnight();
-      startupReportResetCountdown.innerText = `Weekly report reset in ${formatWeeklyResetCountdown(weeklyRemaining)}`;
-    } else {
-      startupReportResetCountdown.innerText = "";
-    }
-  }
 }
 
 function startStartupResetCountdown() {
@@ -14522,7 +14399,6 @@ function stopStartupResetCountdown() {
   if (gratitudeResetCountdown) gratitudeResetCountdown.innerText = "";
   if (dailyChallengeResetCountdown) dailyChallengeResetCountdown.innerText = "";
   if (wellnessScoreResetCountdown) wellnessScoreResetCountdown.innerText = "";
-  if (startupReportResetCountdown) startupReportResetCountdown.innerText = "";
 }
 
 function startWeeklyGraphResetCountdown() {
@@ -15662,93 +15538,97 @@ function scheduleMinimumDayPlanReset(userId) {
 const MINIMUM_DAY_PLAN_TEMPLATES = {
   low: [
     {
-      id: "gentle-reset",
-      title: "A gentle reset",
+      id: "easy-start",
+      title: "An easy start",
       duration: "15 min",
       steps: [
-        { time: "2 min", text: "Choose one immediate need: get comfortable, have a drink or snack if useful, or pause." },
-        { time: "5 min", task: true, text: "If it feels manageable, try the first small step on {task}; you can stop after five minutes.", noTaskText: "If useful, choose one tiny thing that needs doing and try only its first step." },
-        { time: "8 min", text: "You might take a quiet pause; you can stop here or choose another small step if it feels right." }
+        { time: "3 min", text: "Get settled. Have a drink or snack if you need one, or simply sit somewhere comfortable." },
+        { time: "5 min", task: true, text: "Set a five-minute timer and do one small part of “{task}”. Stop when it rings.", noTaskText: "Pick one five-minute job—reply to a message, put a few things away, or start something you need." },
+        { time: "7 min", text: "Step away from the job. Rest, stretch, or do nothing for a few minutes." }
       ]
     },
     {
-      id: "one-thing",
-      title: "One thing, then rest",
+      id: "clear-one-snag",
+      title: "Clear one small snag",
       duration: "15 min",
       steps: [
-        { time: "2 min", text: "If something needs attention today, choose just one thing; anything else can wait if possible." },
-        { time: "5 min", text: "If useful, write down the first tiny action—or decide what can wait. Either choice is progress." },
-        { time: "8 min", text: "A short rest may help. Take a pause, then decide whether you want to reassess." }
+        { time: "2 min", text: "Check what truly needs attention today. Choose one item; let the rest wait if it can." },
+        { time: "8 min", task: true, text: "Do the next visible action on “{task}”—open it, gather what you need, or begin the first part.", noTaskText: "Handle one small admin job: send a reply, confirm a detail, or write down an appointment you need to make." },
+        { time: "5 min", text: "Leave yourself a note about what’s next, then close it for now." }
       ]
     },
     {
-      id: "make-it-easier",
-      title: "Make the next step easier",
+      id: "small-space-reset",
+      title: "Reset one small space",
       duration: "15 min",
       steps: [
-        { time: "3 min", text: "If it would make starting easier, open what you need, gather supplies, or get comfortable." },
-        { time: "5 min", task: true, text: "You could try the easiest part of {task} for five minutes; that is enough.", noTaskText: "Pick the easiest next step on something you already need to do; five minutes is enough." },
-        { time: "7 min", text: "Pause here. Continue only if it feels manageable." }
+        { time: "2 min", text: "Choose one small spot: your desk, bedside table, or the area around the sink." },
+        { time: "8 min", text: "Clear rubbish and put away only what belongs somewhere obvious. Leave the rest." },
+        { time: "5 min", text: "Stop when the timer ends. Sit down or get back to your day; this is enough." }
       ]
     }
   ],
   some: [
     {
-      id: "focused-block",
-      title: "One focused block",
+      id: "task-sprint",
+      title: "A focused task sprint",
       duration: "30 min",
       steps: [
-        { time: "5 min", text: "Gather what you need for a focused block, and reduce one distraction if practical." },
-        { time: "20 min", task: true, text: "If it feels right, spend up to twenty minutes on {task}; progress is enough.", noTaskText: "If no saved task fits, choose one thing already on your mind and give it up to twenty minutes." },
-        { time: "5 min", text: "If useful, note what moved forward and where you might pick it up next time." }
+        { time: "3 min", text: "Choose one task and decide what “done for this session” means. Put your phone aside if you can." },
+        { time: "22 min", task: true, text: "Work on “{task}” until the timer ends. Aim to finish one part, not the whole thing.", noTaskText: "Work on one task already on your mind. Aim to finish one part, not the whole thing." },
+        { time: "5 min", text: "Save your work and write the next step so you can pick it up easily." }
       ]
     },
     {
-      id: "close-a-loop",
-      title: "Close one loop",
+      id: "everyday-reset",
+      title: "A practical home reset",
       duration: "25 min",
       steps: [
-        { time: "15 min", task: true, text: "If useful, spend up to fifteen minutes on {task}; it does not need to be finished.", noTaskText: "Choose one small thing already in progress, such as a reply or follow-up, and take its next step." },
-        { time: "10 min", text: "If useful, note what you completed and choose a next step for later; you do not need to start it now." }
+        { time: "3 min", text: "Choose one area to reset: dishes, laundry, or the surface you use most." },
+        { time: "17 min", text: "Work through that one area. For laundry, start a load; for dishes, wash or load what’s there; for a surface, clear and wipe it." },
+        { time: "5 min", text: "Put away the supplies and stop. Leave anything extra for another time." }
       ]
     },
     {
-      id: "progress-and-reset",
-      title: "Progress with a reset",
-      duration: "35 min",
+      id: "out-and-about",
+      title: "Get out for a bit",
+      duration: "30 min",
       steps: [
-        { time: "20 min", task: true, text: "If you have the energy, spend up to twenty minutes on {task}; pause whenever you need.", noTaskText: "Pick one practical action that would make today easier and try its first part." },
-        { time: "5 min", text: "If useful, decide what the next visible step would be; you can leave it for later." },
-        { time: "10 min", text: "If it would help, clear one small space, put away your materials, or get ready for your next activity." }
+        { time: "5 min", text: "Choose a nearby destination or a simple errand, and grab what you need." },
+        { time: "20 min", text: "Walk somewhere nearby and back, or take care of one short errand if you have one." },
+        { time: "5 min", text: "Come back, get some water if you want, and decide what you’d like to do next." }
       ]
     }
   ],
   more: [
     {
-      id: "two-focus-blocks",
-      title: "Two focused blocks",
-      duration: "50 min",
-      steps: [
-        { time: "25 min", task: true, text: "If you want a focus block, spend up to twenty-five minutes on {task}; one meaningful chunk is enough.", noTaskText: "Choose an important task or project you already have in mind and move one useful part forward." },
-        { time: "25 min", task: true, taskIndex: 1, text: "Continue with {task} if you like, or choose another priority; no need to do both.", noTaskText: "If you want to continue, move another part forward; otherwise note where to resume." }
-      ]
-    },
-    {
-      id: "focus-then-reset",
-      title: "Focus, then follow through",
-      duration: "50 min",
-      steps: [
-        { time: "30 min", task: true, text: "If it suits your energy, give {task} up to thirty minutes; stop or pause whenever you need.", noTaskText: "Choose a priority you want to move forward and give one useful part a focused try." },
-        { time: "20 min", text: "If useful, send an update, organize materials, or prepare the next step for something you are working on." }
-      ]
-    },
-    {
-      id: "work-in-chunks",
-      title: "Work in chunks",
+      id: "workout",
+      title: "A proper workout",
       duration: "40 min",
       steps: [
-        { time: "20 min", task: true, text: "If you want, spend up to twenty minutes on {task}; choose one part to move forward.", noTaskText: "Choose a project you want to move forward and spend up to twenty minutes on one clear part." },
-        { time: "20 min", text: "Make tomorrow easier if you like: set out what you need, write the first step, or leave yourself a note for later." }
+        { time: "5 min", text: "Warm up with an easy walk, gentle mobility, or movements you already know." },
+        { time: "25 min", text: "Do a workout that suits you: a brisk walk, a bodyweight circuit, cycling, or your usual routine. Choose a comfortable level and stop if something feels wrong." },
+        { time: "10 min", text: "Cool down, stretch if that feels good, and take a few minutes to recover." }
+      ]
+    },
+    {
+      id: "deep-work",
+      title: "Make a solid dent",
+      duration: "50 min",
+      steps: [
+        { time: "5 min", text: "Pick one priority, open what you need, and silence distractions." },
+        { time: "35 min", task: true, text: "Give “{task}” one uninterrupted work block. Aim to complete a meaningful section.", noTaskText: "Choose a project you care about and use this block to complete one meaningful section." },
+        { time: "10 min", text: "Save or send what you finished. Write down the next step before switching tasks." }
+      ]
+    },
+    {
+      id: "life-admin",
+      title: "Clear a few life-admin items",
+      duration: "45 min",
+      steps: [
+        { time: "5 min", text: "List a few small admin jobs and pick up to three: messages, booking, forms, or bills that are due." },
+        { time: "30 min", task: true, text: "Start with “{task}”, then handle another item only if there’s time.", noTaskText: "Work through your list one item at a time. Leave anything complicated for a separate session." },
+        { time: "10 min", text: "Check what’s actually finished, note any follow-up, and close the tabs." }
       ]
     }
   ]
@@ -15759,6 +15639,7 @@ function getMinimumDayPlanTemplate(userId, dateKey, energy, preferredTemplateId 
   if (!templates.length) return null;
   const preferred = templates.find((template) => template.id === preferredTemplateId);
   if (preferred) return preferred;
+  if (energy === "more") return templates[0];
 
   const seed = `${userId}:${dateKey}:${energy}`;
   let hash = 0;
@@ -15959,7 +15840,7 @@ function updateDashboardFocus() {
   if (todayFocusStateEl) todayFocusStateEl.innerText = focusCopy.state;
   renderWellbeingSuggestionDetails(todayFocusPromptEl, focusCopy);
   if (welcomeBackThisSession && todayFocusPromptEl) {
-    todayFocusPromptEl.textContent = "Welcome back. No catching up needed—start wherever you are, with one small thing or simply a pause.";
+    todayFocusPromptEl.textContent = "Welcome back. No catching up needed—pick up where you are and take the next step that feels right.";
   }
   const button = todayFocusActionEl.closest(".dashboard-focus-checkin")?.querySelector(".dashboard-focus-button");
   if (button) {
@@ -16479,7 +16360,7 @@ function updateInsights() {
     }
   });
 
-  refreshStartupFeatures();
+  renderStartupBehaviorMemory();
   updateClearDataButtonState();
 }
 
@@ -17605,32 +17486,6 @@ if (dailyRoutineCustomInput) {
   });
 }
 
-function buildStartupReportFocusItems() {
-  const snapshot = getWellnessSnapshot();
-  const board = buildPriorityBoard(snapshot);
-  return board.slice(0, 3).map((entry) => entry.action);
-}
-
-function buildStartupWeeklyReport() {
-  const snapshot = getWellnessSnapshot();
-  const trends = buildTrendSignals();
-  const focusItems = buildStartupReportFocusItems();
-  const trendWord = (delta) => {
-    const value = Number(delta) || 0;
-    if (Math.abs(value) < 0.15) return "similar";
-    return value > 0 ? "a little higher" : "a little lower";
-  };
-  return [
-    `Week of ${getStartupWeekKey()}`,
-    `Wellness reflection today: ${snapshot.score}/100.`,
-    `Today’s check-in snapshot: water ${snapshot.waterToday}/${snapshot.todayGoal}, sleep ${snapshot.sleepToday || 0}h, tasks ${snapshot.doneTasks}/${snapshot.totalTasks}.`,
-    `7-day reflection: tasks ${trendWord(trends.taskDelta)}, sleep ${trendWord(trends.sleepDelta)}, water ${trendWord(trends.waterDelta)}, mood ${trendWord(trends.moodDelta)}.`,
-    `Gentle idea 1: ${focusItems[0] || "Choose one meaningful task, if you have space for it."}`,
-    `Gentle idea 2: ${focusItems[1] || "Make room for rest and hydration in a way that suits you."}`,
-    `Gentle idea 3: ${focusItems[2] || "Close the day with a quiet pause, if you would like."}`
-  ];
-}
-
 function renderStartupBehaviorMemory() {
   if (!startupBehaviorMemory) return;
   const todayKey = getTodayKey();
@@ -17715,81 +17570,6 @@ function renderStartupBehaviorMemory() {
   }
 
   startupBehaviorMemory.innerHTML = memories.slice(0, 5).map((item) => `<li>${escapeHtml(item)}</li>`).join("");
-}
-
-function refreshStartupFeatures() {
-  renderStartupBehaviorMemory();
-  if (startupGenerateReportBtn) {
-    startupGenerateReportBtn.innerText = startupReportGeneratedOnce ? "Regenerate Report" : "Generate Report";
-    const reportLimited = startupUsageState.reportCount >= STARTUP_REPORT_WEEKLY_LIMIT;
-    startupGenerateReportBtn.disabled = reportLimited;
-    startupGenerateReportBtn.title = reportLimited ? buildWeeklyLimitCountdownMessage(`Weekly snapshot limit reached (${STARTUP_REPORT_WEEKLY_LIMIT}/week)`) : "";
-  }
-  if (startupWeeklyReportText && !startupWeeklyReportCache) {
-    startupWeeklyReportText.innerHTML = "<li>Your weekly snapshot will be here whenever you are ready to create one.</li>";
-  } else if (startupWeeklyReportText && startupWeeklyReportCache.length) {
-    startupWeeklyReportText.innerHTML = startupWeeklyReportCache
-      .map((line) => `<li>${escapeHtml(line)}</li>`)
-      .join("");
-  }
-  if (startupClearReportBtn) startupClearReportBtn.disabled = !startupWeeklyReportCache;
-}
-
-async function generateStartupWeeklyReport() {
-  const user = auth.currentUser;
-  if (!user) {
-    showToast("Please sign in first.");
-    return;
-  }
-
-  await ensureStartupUsageCurrent(user.uid);
-  if (startupUsageState.reportCount >= STARTUP_REPORT_WEEKLY_LIMIT) {
-    showToast(buildWeeklyLimitCountdownMessage(`Weekly snapshot limit reached (${STARTUP_REPORT_WEEKLY_LIMIT}/week)`));
-    refreshStartupFeatures();
-    return;
-  }
-
-  startupReportGeneratedOnce = true;
-  startupWeeklyReportCache = buildStartupWeeklyReport();
-  startupUsageState.reportCount += 1;
-  startupUsageState.reportLines = [...startupWeeklyReportCache];
-  await saveStartupUsageState(user.uid);
-  if (startupWeeklyReportText) {
-    startupWeeklyReportText.innerHTML = startupWeeklyReportCache
-      .map((line) => `<li>${escapeHtml(line)}</li>`)
-      .join("");
-  }
-  if (startupGenerateReportBtn) startupGenerateReportBtn.innerText = "Regenerate Report";
-  refreshStartupFeatures();
-  showToast("Weekly report generated.");
-}
-
-async function copyStartupWeeklyReport() {
-  if (!startupWeeklyReportCache) {
-    showToast("Generate weekly report first.");
-    return;
-  }
-
-  try {
-    const reportText = ["Lumevine Weekly Report", ...startupWeeklyReportCache].map((line) => `- ${line}`).join("\n");
-    await navigator.clipboard.writeText(reportText);
-    showToast("Weekly report copied.");
-  } catch (_) {
-    showToast("Could not copy report right now.");
-  }
-}
-
-async function clearStartupWeeklyReport() {
-  startupWeeklyReportCache = "";
-  startupReportGeneratedOnce = false;
-  startupUsageState.reportLines = [];
-  const user = auth.currentUser;
-  if (user) await saveStartupUsageState(user.uid);
-  if (startupWeeklyReportText) {
-    startupWeeklyReportText.innerHTML = "<li>Your weekly snapshot will be here whenever you are ready to create one.</li>";
-  }
-  refreshStartupFeatures();
-  showToast("Weekly snapshot cleared.");
 }
 
 // AI Companion
@@ -28834,10 +28614,7 @@ Object.assign(window, {
   goToPreviousDailyRoutineEditorStep,
   closeDailyRoutineCustomActivity,
   confirmDailyRoutineCustomActivity,
-  clearDailyRoutine,
-  generateStartupWeeklyReport,
-  copyStartupWeeklyReport,
-  clearStartupWeeklyReport
+  clearDailyRoutine
 });
 
 

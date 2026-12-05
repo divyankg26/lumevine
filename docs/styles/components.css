@@ -39,12 +39,12 @@ textarea:focus-visible{
   font-weight:700;
 }
 
-:root[data-theme="burgundy"] .limit-note.show[data-live-countdown="1"]{
+:root[data-theme="orchid"] .limit-note.show[data-live-countdown="1"]{
   color:#8bd5ff;
 }
 
-:root[data-theme="burgundy"] .reset-countdown-alert,
-:root[data-theme="burgundy"] .insight-reset-note{
+:root[data-theme="orchid"] .reset-countdown-alert,
+:root[data-theme="orchid"] .insight-reset-note{
   color:#8bd5ff;
 }
 

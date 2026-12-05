@@ -18,13 +18,13 @@
   --ease-gentle:cubic-bezier(.18,.8,.22,1);
 }
 
-:root[data-theme="glacier"]{
+:root[data-theme="mist"]{
   --app-bg:#9BC8E8;
   --primary:#123B5D;
   --accent:#1D5278;
 }
 
-:root[data-theme="nature"]{
+:root[data-theme="moss"]{
   --app-bg:#B8C9B0;
   --primary:#2F5D50;
   --accent:#3F735E;

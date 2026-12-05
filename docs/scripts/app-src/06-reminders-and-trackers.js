@@ -4497,10 +4497,7 @@ Object.assign(window, {
   goToPreviousDailyRoutineEditorStep,
   closeDailyRoutineCustomActivity,
   confirmDailyRoutineCustomActivity,
-  clearDailyRoutine,
-  generateStartupWeeklyReport,
-  copyStartupWeeklyReport,
-  clearStartupWeeklyReport
+  clearDailyRoutine
 });
 
 
