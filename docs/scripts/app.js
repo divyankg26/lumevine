@@ -2484,7 +2484,7 @@ async function clearAllAccountData() {
         },
         {
           label: "Will be deleted",
-          text: "Your logs, routines, reminders, AI chats and saved AI memory, challenges, insights, streaks, friends, and friend requests."
+          text: "Your logs, routines, reminders, AI chats and saved AI memory, Spotify playlist, challenges, insights, streaks, friends, and friend requests."
         },
         {
           label: "Will be kept",
@@ -2503,7 +2503,7 @@ async function clearAllAccountData() {
       sections: [
         {
           label: "One more confirmation.",
-          text: "Your app data and social links will be permanently deleted and cannot be restored."
+          text: "Your app data, saved Spotify playlist, and social links will be permanently deleted and cannot be restored."
         },
         {
           label: "Your account remains active.",
@@ -11206,6 +11206,7 @@ function hasAnyClearableData() {
   const hasQuestProgress = questXp > 0 || questStreakCount > 0 || !!questShieldAvailable || (questCompletedDateKeys || []).length > 0;
   const hasWaterGoal = (Number(waterGoal) || 0) > 0;
   const hasFriends = hasCurrentFriends;
+  const hasCustomSpotifyPlaylist = currentSpotifyPlaylistId !== DEFAULT_SPOTIFY_PLAYLIST_ID;
 
   return !!(
     hasAiChats ||
@@ -11219,7 +11220,8 @@ function hasAnyClearableData() {
     hasRescueHistory ||
     hasQuestProgress ||
     hasWaterGoal ||
-    hasFriends
+    hasFriends ||
+    hasCustomSpotifyPlaylist
   );
 }
 
@@ -25154,6 +25156,7 @@ function setSpotifyPlaylistId(playlistId) {
   const frame = document.getElementById("wellnessMusicFrame");
   if (frame) frame.src = getSpotifyPlaylistEmbedUrl(currentSpotifyPlaylistId);
   updateSpotifyPlaylistUI();
+  updateClearDataButtonState();
 }
 
 function parseSpotifyPlaylistId(value) {
@@ -25254,11 +25257,7 @@ function openSpotifyPlaylistModal() {
   const input = document.getElementById("spotifyPlaylistInput");
   if (!modal) return;
   setSpotifyPlaylistError("");
-  if (input) {
-    input.value = currentSpotifyPlaylistId === DEFAULT_SPOTIFY_PLAYLIST_ID
-      ? ""
-      : currentSpotifyPlaylistId;
-  }
+  if (input) input.value = "";
   modal.style.display = "flex";
   modal.setAttribute("aria-hidden", "false");
   input?.focus();

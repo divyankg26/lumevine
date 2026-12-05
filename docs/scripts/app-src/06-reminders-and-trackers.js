@@ -1012,6 +1012,7 @@ function setSpotifyPlaylistId(playlistId) {
   const frame = document.getElementById("wellnessMusicFrame");
   if (frame) frame.src = getSpotifyPlaylistEmbedUrl(currentSpotifyPlaylistId);
   updateSpotifyPlaylistUI();
+  updateClearDataButtonState();
 }
 
 function parseSpotifyPlaylistId(value) {
@@ -1112,11 +1113,7 @@ function openSpotifyPlaylistModal() {
   const input = document.getElementById("spotifyPlaylistInput");
   if (!modal) return;
   setSpotifyPlaylistError("");
-  if (input) {
-    input.value = currentSpotifyPlaylistId === DEFAULT_SPOTIFY_PLAYLIST_ID
-      ? ""
-      : currentSpotifyPlaylistId;
-  }
+  if (input) input.value = "";
   modal.style.display = "flex";
   modal.setAttribute("aria-hidden", "false");
   input?.focus();

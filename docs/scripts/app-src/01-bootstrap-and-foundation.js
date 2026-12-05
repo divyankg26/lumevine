@@ -2484,7 +2484,7 @@ async function clearAllAccountData() {
         },
         {
           label: "Will be deleted",
-          text: "Your logs, routines, reminders, AI chats and saved AI memory, challenges, insights, streaks, friends, and friend requests."
+          text: "Your logs, routines, reminders, AI chats and saved AI memory, Spotify playlist, challenges, insights, streaks, friends, and friend requests."
         },
         {
           label: "Will be kept",
@@ -2503,7 +2503,7 @@ async function clearAllAccountData() {
       sections: [
         {
           label: "One more confirmation.",
-          text: "Your app data and social links will be permanently deleted and cannot be restored."
+          text: "Your app data, saved Spotify playlist, and social links will be permanently deleted and cannot be restored."
         },
         {
           label: "Your account remains active.",

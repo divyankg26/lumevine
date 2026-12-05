@@ -1621,6 +1621,7 @@ function hasAnyClearableData() {
   const hasQuestProgress = questXp > 0 || questStreakCount > 0 || !!questShieldAvailable || (questCompletedDateKeys || []).length > 0;
   const hasWaterGoal = (Number(waterGoal) || 0) > 0;
   const hasFriends = hasCurrentFriends;
+  const hasCustomSpotifyPlaylist = currentSpotifyPlaylistId !== DEFAULT_SPOTIFY_PLAYLIST_ID;
 
   return !!(
     hasAiChats ||
@@ -1634,7 +1635,8 @@ function hasAnyClearableData() {
     hasRescueHistory ||
     hasQuestProgress ||
     hasWaterGoal ||
-    hasFriends
+    hasFriends ||
+    hasCustomSpotifyPlaylist
   );
 }
 
