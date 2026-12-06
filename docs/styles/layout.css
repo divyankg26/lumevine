@@ -902,6 +902,21 @@ body.clear-data-locked{
   animation:none;
 }
 
+:root[data-theme="orchid"] .dashboard-loading-track.is-ai-loading span{
+  background:linear-gradient(90deg,#89759f,#aa98bc,#c6b8d2);
+  box-shadow:0 0 12px rgba(170,152,188,.42);
+}
+
+:root[data-theme="mist"] .dashboard-loading-track.is-ai-loading span{
+  background:linear-gradient(90deg,#4f8cb8,#69a8d4,#9cc9e8);
+  box-shadow:0 0 12px rgba(105,168,212,.46);
+}
+
+:root[data-theme="moss"] .dashboard-loading-track.is-ai-loading span{
+  background:linear-gradient(90deg,#789986,#9eb7a2,#bfd0bd);
+  box-shadow:0 0 12px rgba(158,183,162,.42);
+}
+
 @keyframes dashboardLoadingArrive{
   from{opacity:0;transform:translateY(8px) scale(.985)}
   to{opacity:1;transform:translateY(0) scale(1)}
