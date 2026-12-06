@@ -1,5 +1,4 @@
 :root{
-  color-scheme:light only;
   --app-bg:#B49ABA;
   --primary:#54233F;
   --accent:#54233F;
@@ -40,8 +39,8 @@ html,body{
   color:var(--text);
   line-height:1.35;
   scroll-padding-block:18px;
-  background-color:#ffffff;
-  background-image:linear-gradient(0deg,var(--app-bg),var(--app-bg));
+  background-color:var(--app-bg);
+  background-image:none;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -63,12 +62,6 @@ body{
 .daily-routine-card #dailyRoutineList{
   scroll-behavior:smooth;
   -webkit-overflow-scrolling:touch;
-}
-
-@media (prefers-color-scheme: dark){
-  body{
-    background-color:#0d0d0d;
-  }
 }
 
 html.splash-active,

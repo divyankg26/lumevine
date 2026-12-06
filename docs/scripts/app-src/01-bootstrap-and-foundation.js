@@ -1087,17 +1087,20 @@ const LUMEVINE_THEMES = {
   orchid: {
     label: "Orchid",
     description: "Reflect",
-    swatch: "linear-gradient(145deg,#D7B7D5,#7C3A62 72%)"
+    swatch: "linear-gradient(145deg,#D7B7D5,#7C3A62 72%)",
+    browserTint: "#E9DDED"
   },
   mist: {
     label: "Mist",
     description: "Restore",
-    swatch: "linear-gradient(145deg,#E2F7FF,#7BB9DF 72%)"
+    swatch: "linear-gradient(145deg,#E2F7FF,#7BB9DF 72%)",
+    browserTint: "#DDEFFA"
   },
   moss: {
     label: "Moss",
     description: "Ground",
-    swatch: "linear-gradient(145deg,#E6F0D9,#7EA98D 72%)"
+    swatch: "linear-gradient(145deg,#E6F0D9,#7EA98D 72%)",
+    browserTint: "#E5EDE1"
   }
 };
 const LEGACY_THEME_ALIASES = {
@@ -1127,6 +1130,12 @@ function applyTheme(theme, userId = "", options = {}) {
   const persist = options.persist !== false;
   const updateChoices = options.updateChoices !== false;
   document.documentElement.dataset.theme = normalized;
+  const browserTint = LUMEVINE_THEMES[normalized].browserTint;
+  document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+    meta.setAttribute("content", browserTint);
+  });
+  document.querySelector('meta[name="msapplication-navbutton-color"]')
+    ?.setAttribute("content", browserTint);
   if (persist) {
     try {
       localStorage.setItem("lumevine_theme_last", normalized);

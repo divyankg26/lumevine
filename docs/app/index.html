@@ -8,28 +8,33 @@
 <meta name="description" content="Sign in to Lumevine or create an account to track personal check-ins, shape flexible routines, and reflect on your well-being at your own pace.">
 <link rel="canonical" href="https://lumevine.runs-at.dev/app/">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="color-scheme" content="light">
-<meta name="supported-color-schemes" content="light">
-<meta name="theme-color" content="#ffffff">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#ffffff">
+<meta name="theme-color" content="#E9DDED">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#E9DDED">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#E9DDED">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="msapplication-navbutton-color" content="#ffffff">
+<meta name="msapplication-navbutton-color" content="#E9DDED">
 
 <script>
   (function () {
     try {
       var theme = localStorage.getItem("lumevine_theme_last");
       var legacyThemes = { burgundy: "orchid", glacier: "mist", nature: "moss" };
+      var themeColors = { orchid: "#E9DDED", mist: "#DDEFFA", moss: "#E5EDE1" };
       theme = legacyThemes[theme] || theme;
       if (theme === "orchid" || theme === "mist" || theme === "moss") {
         document.documentElement.dataset.theme = theme;
       }
+      var themeColor = themeColors[theme] || themeColors.orchid;
+      document.querySelectorAll('meta[name="theme-color"]').forEach(function (meta) {
+        meta.setAttribute("content", themeColor);
+      });
+      var navButtonColor = document.querySelector('meta[name="msapplication-navbutton-color"]');
+      if (navButtonColor) navButtonColor.setAttribute("content", themeColor);
     } catch (_) {}
   }());
 </script>
 
-<link rel="stylesheet" href="../styles/base.css?v=20261205-1">
+<link rel="stylesheet" href="../styles/base.css?v=20261206-2">
 <link rel="stylesheet" href="../styles/layout.css?v=20261204-2">
 <link rel="stylesheet" href="../styles/components.css?v=20261205-13">
 <link rel="stylesheet" href="../styles/responsive.css?v=20261202-1">
@@ -1025,6 +1030,6 @@
     if (terms && legalTerms) legalTerms.innerHTML = terms.innerHTML;
   })();
 </script>
-<script src="../scripts/app.js?v=20261205-43"></script>
+<script src="../scripts/app.js?v=20261206-2"></script>
 </body>
 </html>
