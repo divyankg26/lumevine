@@ -1,6 +1,13 @@
 let reminderQuietHours = { enabled: false, startTime: "22:00", endTime: "08:00" };
 const reminderScheduleReconciliations = new Map();
 let reminderQuietHoursStatusTimeoutId = null;
+const REMINDER_RELEASE_GAP_MS = 1000;
+const REMINDER_RELEASE_BATCH_WINDOW_MS = 200;
+const reminderReleaseQueue = [];
+const queuedReminderReleaseIds = new Set();
+let reminderReleaseTimerId = null;
+let reminderLastReleaseAtMs = 0;
+let reminderReleaseSequence = 0;
 const reminderAlertModal = document.getElementById("reminderAlertModal");
 const reminderAlertTitle = document.getElementById("reminderAlertTitle");
 const reminderAlertMessage = document.getElementById("reminderAlertMessage");
@@ -51,6 +58,60 @@ function finishActiveReminderAlert() {
     const returnFocus = reminderAlertReturnFocus;
     reminderAlertReturnFocus = null;
     if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
+  }
+}
+
+function scheduleReminderRelease(delayMs) {
+  if (reminderReleaseTimerId || !reminderReleaseQueue.length) return;
+  reminderReleaseTimerId = setTimeout(() => {
+    reminderReleaseTimerId = null;
+    if (!reminderReleaseQueue.length) return;
+    const gapRemainingMs = REMINDER_RELEASE_GAP_MS - (Date.now() - reminderLastReleaseAtMs);
+    if (gapRemainingMs > 0) {
+      scheduleReminderRelease(gapRemainingMs);
+      return;
+    }
+
+    reminderReleaseQueue.sort((a, b) => a.addedAtMs - b.addedAtMs || a.sequence - b.sequence);
+    const nextRelease = reminderReleaseQueue.shift();
+    queuedReminderReleaseIds.delete(nextRelease.id);
+    reminderLastReleaseAtMs = Date.now();
+    try {
+      nextRelease.release();
+    } catch (err) {
+      structuredLog("error", "reminders.release", err?.message || String(err), { reminderId: nextRelease.id });
+    }
+    if (reminderReleaseQueue.length) scheduleReminderRelease(REMINDER_RELEASE_GAP_MS);
+  }, Math.max(0, delayMs));
+}
+
+function queueReminderRelease(entry, release) {
+  const reminderId = String(entry?.id || "");
+  if (!reminderId || queuedReminderReleaseIds.has(reminderId)) return;
+  queuedReminderReleaseIds.add(reminderId);
+  reminderReleaseQueue.push({
+    id: reminderId,
+    addedAtMs: getReminderSortMs(entry),
+    sequence: reminderReleaseSequence++,
+    release
+  });
+  scheduleReminderRelease(
+    reminderReleaseQueue.length === 1 && !reminderLastReleaseAtMs
+      ? REMINDER_RELEASE_BATCH_WINDOW_MS
+      : Math.max(0, REMINDER_RELEASE_GAP_MS - (Date.now() - reminderLastReleaseAtMs))
+  );
+}
+
+function cancelQueuedReminderRelease(reminderId) {
+  const normalizedId = String(reminderId || "");
+  if (!normalizedId) return;
+  queuedReminderReleaseIds.delete(normalizedId);
+  for (let index = reminderReleaseQueue.length - 1; index >= 0; index -= 1) {
+    if (reminderReleaseQueue[index].id === normalizedId) reminderReleaseQueue.splice(index, 1);
+  }
+  if (!reminderReleaseQueue.length && reminderReleaseTimerId) {
+    clearTimeout(reminderReleaseTimerId);
+    reminderReleaseTimerId = null;
   }
 }
 
@@ -105,6 +166,14 @@ function clearAllReminderTimers() {
   reminderIntervals.forEach((timerId) => clearTimeout(timerId));
   reminderIntervals.clear();
   reminderScheduleReconciliations.clear();
+  reminderReleaseQueue.length = 0;
+  queuedReminderReleaseIds.clear();
+  if (reminderReleaseTimerId) {
+    clearTimeout(reminderReleaseTimerId);
+    reminderReleaseTimerId = null;
+  }
+  reminderLastReleaseAtMs = 0;
+  reminderReleaseSequence = 0;
   reminderAlertQueue.length = 0;
   queuedReminderAlertIds.clear();
   if (activeReminderAlert) finishActiveReminderAlert();
@@ -199,6 +268,7 @@ function renderReminderQuietHoursStatus(syncTimeInputs = true, statusOverride = 
     setReminderQuietTimeValue("End", reminderQuietHours.endTime);
   }
   if (status) {
+    const quietHoursActive = !!getReminderQuietHoursEndAt();
     const currentStartTime = getReminderQuietTimeValue("Start");
     const currentEndTime = getReminderQuietTimeValue("End");
     const hasUnsavedTimeChanges = currentStartTime !== reminderQuietHours.startTime
@@ -208,7 +278,7 @@ function renderReminderQuietHoursStatus(syncTimeInputs = true, statusOverride = 
         ? "error"
         : hasUnsavedTimeChanges
           ? "unsaved"
-          : getReminderQuietHoursEndAt()
+          : quietHoursActive
             ? "quiet"
             : "saved"
     );
@@ -217,7 +287,7 @@ function renderReminderQuietHoursStatus(syncTimeInputs = true, statusOverride = 
       hasUnsavedTimeChanges
         ? "Unsaved changes"
         : reminderQuietHours.enabled
-          ? `Quiet hours on · ${reminderQuietHours.startTime}–${reminderQuietHours.endTime}`
+          ? `Quiet hours ${quietHoursActive ? "active" : "on"} · ${reminderQuietHours.startTime}–${reminderQuietHours.endTime}`
           : "Quiet hours off"
     );
   }
@@ -653,6 +723,7 @@ function renderReminder(entry, options = {}) {
     const user = auth.currentUser;
     clearReminderTimer(entry.id);
     reminderScheduleReconciliations.delete(entry.id);
+    cancelQueuedReminderRelease(entry.id);
 
     if (user && entry.id) {
       try {
@@ -768,7 +839,9 @@ function renderReminder(entry, options = {}) {
     renderReminderLabel();
     if (shouldPlayDeferredReminder) {
       if (entry.quietHoursDeferred === true) updateQuietDeferralState(targetAtMs, false, false);
-      void playReminderChimeWithAudioDucking(reminderTextValue, entry.id, snoozeReminder);
+      queueReminderRelease(entry, () => {
+        void playReminderChimeWithAudioDucking(reminderTextValue, entry.id, snoozeReminder);
+      });
     }
   }
 

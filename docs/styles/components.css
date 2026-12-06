@@ -609,8 +609,8 @@ textarea:focus-visible{
 }
 
 .reminder-quiet-status[data-state="quiet"]::before{
-  background:#8bd5ff;
-  box-shadow:0 0 0 3px rgba(139,213,255,.18);
+  background:#d6b3ff;
+  box-shadow:0 0 0 3px rgba(214,179,255,.2);
 }
 
 .reminder-quiet-status[data-state="unsaved"]::before{

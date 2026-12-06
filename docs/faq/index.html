@@ -711,8 +711,10 @@
             changes the streak count; it does not undo check-ins you have
             already recorded. Reach 100 progress to earn support for one missed
             day. If it is available, one missed day will not break the count;
-            missing two days in a row resets it at 00:00 GMT on the following
-            day. The card shows when support is available or has covered a day.
+            missing two days in a row resets it when the streak is next checked
+            on a new GMT day. The app does not run a separate midnight timer,
+            so the card may update after the app loads. It shows when support
+            is available or has covered a day.
           </p>
         </div>
       </details>
@@ -756,12 +758,14 @@
         <div class="answer">
           <p>
             Lumevine interprets the latest water entry for a day as your current
-            daily total. It does not add repeated corrections together, so changing
-            a log from 5 to 7 glasses shows 7 rather than 12.
+            daily total. Enter your cumulative amount for the day: it does not
+            add separate entries together, so changing a log from 5 to 7 glasses
+            shows 7 rather than 12.
           </p>
           <p>
-            If you have not chosen a personal water goal, the app keeps hydration
-            flexible instead of displaying an assumed target.
+            The tracker does not display a personal target until you set one.
+            The wellness score still uses an internal default of 8 cups when
+            no custom water goal is set.
           </p>
         </div>
       </details>
@@ -810,14 +814,15 @@
         <summary>Why did my wellness score change when my routine stayed the same?</summary>
         <div class="answer">
           <p>
-            A routine is only one possible part of a wellness picture.
-            Today’s score can also change when mood, sleep, water, or task
-            entries for today change, or when a previously missing entry is added.
+            The routine schedule itself is not a direct input to the score.
+            Today’s score can change when today’s water or sleep amount, latest
+            mood check-in, task completions, gratitude entry, Daily Challenge,
+            or a recorded action boost changes.
           </p>
           <p>
-            Check the entries shown in the dashboard and remember that a wellness
-            score is a rough reflection of logged information, not a complete
-            measure of how you are doing.
+            Check today’s saved entries in the dashboard. The score is a
+            reflection of selected logged information, not a complete measure
+            of how you are doing.
           </p>
         </div>
       </details>
@@ -987,10 +992,11 @@
         <summary>How does Daily Routine generation choose activities?</summary>
         <div class="answer">
           <p>
-            When enough history is available, Lumevine uses your wellness and task
-            signals to shape a routine with real day activities such as waking up,
-            meals, open tasks, breaks, movement, and winding down. Without enough
-            history, it uses a varied starter pool.
+            When tracking or task history is available, Lumevine uses trends,
+            today’s mood, pending tasks, and your preferred day or bedtime
+            settings to shape the routine. It may include task focus, pauses,
+            movement, personal time, and winding down; the exact activities
+            vary. Without enough history, it uses a varied starter pool.
           </p>
           <p>
             Generated routines are saved to your account. You can add custom
@@ -1121,18 +1127,20 @@
             immediately. To change the schedule, choose the start and end times
             in 24-hour <code>HH:MM</code> format, then select
             <strong>Save time window</strong>. The status below the controls
-            shows whether Quiet Hours are on and whether schedule changes still
-            need saving. Times use your device’s local clock, including for a
-            quiet period that crosses midnight.
+            shows whether Quiet Hours are active, on, off, or have unsaved
+            changes. Times use your device’s local clock, including for a quiet
+            period that crosses midnight.
           </p>
           <p>
             Reminders that become due during quiet hours wait until the period
             ends; they are not discarded. Turning Quiet Hours off releases
-            waiting reminders immediately. Snoozing for 10 minutes when the
-            snooze would land in Quiet Hours delays it until the quiet period
-            ends, and the reminder countdown explains that delay. Snooze and
-            dismiss controls appear in the due reminder popup, not on the
-            reminder card.
+            waiting reminders. When several reminders are released together,
+            they appear one at a time, oldest-added first, with at least one
+            second between them. The same order applies when several reminders
+            become due together. Snoozing for 10 minutes when the snooze would
+            land in Quiet Hours delays it until the quiet period ends, and the
+            reminder countdown explains that delay. Snooze and dismiss controls
+            appear in the due reminder popup, not on the reminder card.
           </p>
         </div>
       </details>
@@ -1604,14 +1612,10 @@
         <summary>What can my friends see about my Lumevine activity?</summary>
         <div class="answer">
           <p>
-            Friends can compare progress with you through the Friends area.
-            A friend connection does not give someone access to your password,
-            private AI conversations, or every wellness entry in your account.
-          </p>
-          <p>
-            Review the information shown in the friend card before connecting.
-            If a particular value is displayed there, treat it as shared with
-            your connected friends.
+            A connected friend’s card shows your completed task count, water amount,
+            sleep amount, and latest mood for today, plus a generated
+            encouragement line. This does not give them access to your password,
+            private AI conversations, or your full tracker history.
           </p>
         </div>
       </details>
@@ -1800,9 +1804,11 @@
           <p>
             Clear All Data permanently removes your Lumevine app data, including
             tasks, mood, water, sleep, gratitude, reminders, AI conversations,
-            insights, streaks, friends, friend requests, and saved AI memory.
-            It does not delete your sign-in account or credentials, and it
-            does not reset daily usage limits.
+            insights, streaks, friends, friend requests, saved AI memory,
+            routines, Quiet Hours settings, and tracker settings. Your
+            selected theme remains. It does not delete your sign-in account
+            or credentials, remove a previously saved Export Data cloud backup,
+            or reset daily usage limits.
           </p>
           <div class="steps">
             <ol>
@@ -1818,15 +1824,12 @@
         <summary>Why is my data still visible after I cleared app data?</summary>
         <div class="answer">
           <p>
-            The operation may not cover every storage location or account
-            record. Information might remain in cloud storage, browser storage,
-            another signed-in device, or a separate feature's records.
-          </p>
-          <p>
-            Review what the clear-data action says it affects. If the data
-            should have been removed but remains visible, record where it
-            appears and contact support rather than repeatedly clearing
-            unrelated storage.
+            After a successful clear, saved app records for the signed-in
+            account should be removed. The sign-in account, daily usage limits,
+            and any previously saved Export Data cloud backup remain. Refresh
+            the app and confirm you are viewing the same account. If another
+            saved record is still visible, note the feature and date and contact
+            support.
           </p>
         </div>
       </details>
@@ -1836,12 +1839,16 @@
         <div class="answer">
           <p>
             Choose <strong>Export Data</strong> in Account and follow the
-            prompts. The app creates a downloadable backup that you can keep
-            or use in its import flow.
+            prompts. This saves or replaces the latest backup in your account’s
+            cloud storage; it does not download a file. File import is
+            deprecated. The backup contains supported tracking records, AI
+            conversation history, and app settings, but not friend connections,
+            saved AI Memory, daily usage counters, or account passwords.
           </p>
           <p>
-            Keep the exported file somewhere private: it contains personal
-            account information.
+            To use it elsewhere, sign in to the destination account and choose
+            <strong>Import Data</strong>, then authenticate to the source
+            account. Treat the backup as private account information.
           </p>
         </div>
       </details>
@@ -1850,9 +1857,9 @@
         <summary>Does exporting my data delete it from Lumevine?</summary>
         <div class="answer">
           <p>
-            Exporting and deleting are separate operations. Creating a
-            downloadable copy should not be treated as a request to remove
-            the original data from your account.
+            Exporting saves a separate cloud backup and does not remove the
+            original app data. Clear All Data also leaves the saved backup in
+            place.
           </p>
           <p>
             If you want deletion, use the relevant deletion controls or
@@ -1865,9 +1872,11 @@
         <summary>What happens when I import data from another account?</summary>
         <div class="answer">
           <p>
-            Lumevine's import workflow describes replacing current data
-            with the source account's latest cloud backup. Treat this as
-            a potentially destructive operation, not a simple merge.
+            Import Data asks for the source account’s email and password, then
+            replaces supported tracking records and app settings in the signed-in
+            account with the source account’s latest cloud backup. It is not a
+            simple merge. Friend connections, saved AI Memory, and daily usage
+            counters are not included in the backup or import.
           </p>
           <div class="steps">
             <ol>
@@ -1879,9 +1888,10 @@
             </ol>
           </div>
           <p>
-            The import workflow also indicates that the source account
-            receives a security warning on its next login. If the warning
-            or replacement behavior differs from what you see, contact support.
+            Lumevine attempts to save a security warning for the source account
+            to see on its next login. If it cannot save the warning, the app
+            reports that after import. File import is deprecated; use the
+            source-account flow instead.
           </p>
         </div>
       </details>
@@ -1890,14 +1900,14 @@
         <summary>Will importing data merge both accounts together?</summary>
         <div class="answer">
           <p>
-            Do not assume that import means merge. Lumevine's described
-            workflow replaces current data with a source backup, so you
-            should assume that destination records may be overwritten.
+            No. Import replaces the supported records and settings included in
+            the source account’s latest cloud backup. Friend connections, saved
+            AI Memory, and daily usage counters are not imported. Export the
+            destination account first if you need to preserve its backed-up data.
           </p>
           <p>
             If you need to combine information from two accounts, ask
-            support whether a supported merge process exists before
-            performing an import.
+            support before importing; the current workflow does not merge them.
           </p>
         </div>
       </details>
@@ -1966,7 +1976,8 @@
               support.lumevine@gmail.com
             </a>
             and describe the information you want to access. If the app's
-            export function meets your needs, you can also use that control.
+            Export Data control meets your needs, you can also use it to save
+            a cloud backup. It does not download a portable file.
           </p>
           <p>
             Support may need to verify your account before handling a request.
@@ -2130,8 +2141,9 @@
           </p>
           <p>
             Before clearing site data, make sure you know how to sign in
-            again and have exported any important information that might
-            exist only locally.
+            again and confirm that important entries have synced to your
+            account. Export Data backs up account data in cloud storage; it
+            does not preserve browser-only session information or cache.
           </p>
         </div>
       </details>
@@ -2258,9 +2270,10 @@
             <strong>Use your playlist</strong>, paste a Spotify playlist link,
             URI, or playlist ID, then press <kbd>Enter</kbd> or choose
             <strong>Save playlist</strong>.
-            The playlist must be public to play here. Your selection is saved
-            to your account; choose <strong>Reset to default</strong> to return
-            to Lumevine's playlist.
+            Make sure Spotify allows the playlist to play in an embedded
+            player; Lumevine cannot change its Spotify access settings. Your
+            selection is saved to your account; choose
+            <strong>Reset to default</strong> to return to Lumevine's playlist.
           </p>
         </div>
       </details>
@@ -2285,14 +2298,15 @@
         <summary>Does Lumevine have usage limits?</summary>
         <div class="answer">
           <p>
-            Yes. Some actions have daily limits, including AI messages and
-            certain tracking or reminder actions. The app shows a message when
-            a limit is reached, including its reset timing when applicable.
+            Yes. Current daily limits are 20 AI messages, 20 counted mood
+            check-ins, 30 reminders, 50 tasks, 30 gratitude entries, 40 water
+            entries, and 8 sleep entries. Repeating the latest mood on the same
+            GMT day does not use another counted check-in. Limits reset at
+            00:00 GMT.
           </p>
           <p>
-            Clearing your app data does not reset daily usage limits. Check
-            the message shown in the relevant feature for the current limit
-            and reset time.
+            Clearing your app data does not reset daily usage limits. The app
+            shows a message when a limit is reached.
           </p>
         </div>
       </details>
