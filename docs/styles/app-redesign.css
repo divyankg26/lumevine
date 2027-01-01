@@ -107,7 +107,6 @@ body:has(.dashboard[style*="display: grid"]:not(.preload-shell)) > .app-brand-he
 
 #signInModal .modal-content,
 #googleIdentityModal .modal-content{
-  width:min(420px,calc(100% - 32px));
   box-sizing:border-box;
   padding:34px 32px 30px;
   border:1px solid rgba(255,255,255,.24);
@@ -118,6 +117,15 @@ body:has(.dashboard[style*="display: grid"]:not(.preload-shell)) > .app-brand-he
   box-shadow:0 28px 80px rgba(5,2,24,.38),inset 0 1px 0 rgba(255,255,255,.2);
   backdrop-filter:blur(24px);
   -webkit-backdrop-filter:blur(24px);
+}
+
+#signInModal .modal-content{
+  width:min(500px,calc(100% - 32px));
+  max-width:500px;
+}
+
+#googleIdentityModal .modal-content{
+  width:min(420px,calc(100% - 32px));
 }
 
 #signInModal .modal-content h2,

@@ -1,7 +1,5 @@
 # Release Notes:
 
-- Removed the branded splash screen and its two-second minimum display delay.
+- Increased the sign-in/sign-up card’s maximum width to 500px on desktop.
 
-- The sign-in screen now appears immediately on launch.
-
-- Kept the dashboard loading screen for authenticated startup.
+- Preserved its mobile spacing and left the Google identity card unchanged.
