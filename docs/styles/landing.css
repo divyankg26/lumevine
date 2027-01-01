@@ -130,6 +130,23 @@ a {
   transition: transform 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
 }
 
+.link-arrow {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 auto;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.link-arrow-down {
+  width: 12px;
+  height: 12px;
+}
+
 .button:hover {
   transform: translateY(-2px) rotate(-1deg);
 }

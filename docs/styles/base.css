@@ -47,7 +47,7 @@ html,body{
 html{
   min-height:100%;
   overflow-x:clip;
-  overflow-y:visible;
+  overflow-y:auto;
   scrollbar-gutter:stable;
   scroll-behavior:smooth;
 }

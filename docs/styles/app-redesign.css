@@ -45,6 +45,13 @@ body{
   background-attachment:fixed;
 }
 
+@media (max-width:768px){
+  html,
+  body{
+    background-attachment:scroll;
+  }
+}
+
 :root[data-theme="mist"] body{
   background-image:
     radial-gradient(ellipse at 14% 10%,var(--app-glow-one),transparent 38%),

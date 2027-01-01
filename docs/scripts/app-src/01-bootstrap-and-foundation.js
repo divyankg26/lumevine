@@ -3919,18 +3919,9 @@ async function ensureGoogleIdentitySetupIfNeeded(user) {
   return false;
 }
 
-const DASHBOARD_CARD_LOAD_TIMEOUT_MS = 5000;
-let dashboardCardLoadTimeoutId = null;
+const DASHBOARD_STARTUP_DATA_TIMEOUT_MS = 15000;
 let authenticatedSessionInitializationUserId = "";
 let authenticatedSessionInitializationPromise = null;
-
-function clearDashboardCardLoadTimeout() {
-  if (dashboardCardLoadTimeoutId) {
-    try { clearTimeout(dashboardCardLoadTimeoutId); } catch (e) {}
-    try { clearInterval(dashboardCardLoadTimeoutId); } catch (e) {}
-    dashboardCardLoadTimeoutId = null;
-  }
-}
 
 function showDashboardStillLoading(sessionUserId) {
   const activeUser = auth.currentUser;
@@ -4131,30 +4122,10 @@ async function initializeAuthenticatedSessionCore(user) {
       structuredLog('warn', 'auth.lastSignIn.write', err?.message || String(err));
     }
   })();
-  clearDashboardCardLoadTimeout();
-  // Keep the loading shell in place if startup data takes longer than expected.
-  (function scheduleDashboardCardFallback() {
-    let attempts = 0;
-    const maxAttempts = Math.max(1, Math.ceil(DASHBOARD_CARD_LOAD_TIMEOUT_MS / 1500));
-    dashboardCardLoadTimeoutId = setInterval(() => {
-      attempts += 1;
-      const active = auth.currentUser;
-      if (!active?.uid || active.uid !== sessionUserId) {
-        clearDashboardCardLoadTimeout();
-        return;
-      }
-      if (attempts >= maxAttempts) {
-        showDashboardStillLoading(sessionUserId);
-        clearDashboardCardLoadTimeout();
-      }
-    }, 1500);
-  })();
-
   const activeUserAfterShell = auth.currentUser;
   if (!activeUserAfterShell?.uid || activeUserAfterShell.uid !== sessionUserId) {
     dashboard.classList.add("preload-shell");
     dashboard.style.display = "none";
-    clearDashboardCardLoadTimeout();
     return;
   }
 
@@ -4219,18 +4190,36 @@ async function initializeAuthenticatedSessionCore(user) {
   scheduleWaterGoalReset(user.uid);
   scheduleSleepDailyReset(user.uid);
   scheduleMoodDailyReset(user.uid);
-  const dataReadyPromise = Promise.allSettled(initialDataLoadPromises).then(async () => {
+  const initialDataLoadPromise = Promise.allSettled(initialDataLoadPromises);
+  const dataReadyPromise = (async () => {
+    let startupTimeoutId = null;
+    const startupDataTimedOut = await Promise.race([
+      initialDataLoadPromise.then(() => false),
+      new Promise((resolve) => {
+        startupTimeoutId = setTimeout(
+          () => resolve(true),
+          DASHBOARD_STARTUP_DATA_TIMEOUT_MS
+        );
+      })
+    ]);
+    if (startupTimeoutId) clearTimeout(startupTimeoutId);
+
     const activeUser = auth.currentUser;
     if (!activeUser?.uid || activeUser.uid !== user.uid) return;
-    await forceSyncFriendProfileFromLocalSnapshot(activeUser);
-    await loadFriendsInsights(activeUser.uid);
-    if (auth.currentUser?.uid !== user.uid) return;
+    if (startupDataTimedOut) {
+      structuredLog(
+        "warn",
+        "dashboard.startup_data_timeout",
+        "Dashboard startup continued before all data loads completed",
+        { userId: user.uid, timeoutMs: DASHBOARD_STARTUP_DATA_TIMEOUT_MS }
+      );
+    }
+
     renderStartupBehaviorMemory();
     completeDashboardLoadingProgress();
     await new Promise((resolve) => setTimeout(resolve, 450));
     if (auth.currentUser?.uid !== user.uid) return;
-    await initializeLocalAiModel();
-    if (auth.currentUser?.uid !== user.uid) return;
+    dashboard.style.display = "grid";
     dashboard.classList.remove("preload-shell");
     if (pendingFriendRequestLoginAlertUserId === user.uid) {
       pendingFriendRequestLoginAlertUserId = "";
@@ -4245,13 +4234,40 @@ async function initializeAuthenticatedSessionCore(user) {
         }
       });
     }
-    notifyLocalAiFallbackIfNeeded();
     scrollChatToLatest();
     updateCrashPreventionUI();
     startFriendInsightsWatcher(activeUser.uid);
-  }).finally(() => {
-    clearDashboardCardLoadTimeout();
-  }).catch((err) => structuredLog('warn', 'initialLoad.error', err?.message || String(err)));
+
+    void forceSyncFriendProfileFromLocalSnapshot(activeUser)
+      .then(() => {
+        if (auth.currentUser?.uid !== user.uid) return;
+        return loadFriendsInsights(activeUser.uid);
+      })
+      .catch((err) => {
+        structuredLog("warn", "dashboard.friend_sync", err?.message || String(err), {
+          userId: user.uid
+        });
+      });
+
+    void initializeLocalAiModel()
+      .then(() => {
+        if (auth.currentUser?.uid === user.uid) notifyLocalAiFallbackIfNeeded();
+      })
+      .catch((err) => {
+        structuredLog("warn", "dashboard.ai_initialization", err?.message || String(err), {
+          userId: user.uid
+        });
+        if (auth.currentUser?.uid === user.uid) notifyLocalAiFallbackIfNeeded();
+      });
+  })().catch((err) => {
+    structuredLog("warn", "initialLoad.error", err?.message || String(err), {
+      userId: user.uid
+    });
+    if (auth.currentUser?.uid === user.uid) {
+      dashboard.style.display = "grid";
+      dashboard.classList.remove("preload-shell");
+    }
+  });
   await maybeShowWelcomeGuide(user.uid).catch((err) => structuredLog('warn', 'welcome.guide', err?.message || String(err)));
   return { dataReadyPromise };
 }
@@ -4521,7 +4537,7 @@ let welcomeGuideUserId = "";
 let welcomeGuideCheckedThisSession = false;
 let welcomeGuideCompleting = false;
 const friendRequestActionsInFlight = new Map();
-const WELCOME_GUIDE_VERSION = 3;
+const WELCOME_GUIDE_VERSION = 4;
 const TOS_VERSION = "2026-05-14";
 
 // ---------- Loading state manager for UI feedback ----------
@@ -4672,43 +4688,43 @@ setInterval(() => {
 
 const WELCOME_GUIDE_STEPS = [
   {
-    title: "Start with today",
-    text: "Today’s Focus at the top of your dashboard brings together your mood, sleep, water, and tasks, then suggests one small next step.",
-    tip: "Use “Check in with mood” to jump to a check-in. Day progress is a snapshot, not a score."
+    title: "Find your way around",
+    text: "Use Today, Check-in, Planning, Reflect, and More to move between the parts of Lumevine. On a small screen, the section navigation moves to the bottom.",
+    tip: "You can switch sections without losing your place in the day."
   },
   {
-    title: "Check in your way",
-    text: "Log mood, sleep, water, gratitude, or a task whenever it is useful. Set a water goal or a bedtime reminder if you want them.",
-    tip: "Your check-ins update the dashboard right away. There is no need to fill every card or keep a perfect streak."
+    title: "Check in when it helps",
+    text: "Record mood, sleep, water, or gratitude in Check-in, and add a task whenever you want. Use only the trackers that feel useful to you.",
+    tip: "Check-ins update as you save them; you do not need to fill every card or keep a perfect streak."
   },
   {
-    title: "Shape a flexible routine",
-    text: "The Daily Routine card can suggest a rhythm, or you can add, replace, and time activities yourself. Gentle Reminders can help with something specific you want to remember.",
-    tip: "Your routine is editable. Keep only the parts that work for you."
+    title: "Plan at your own pace",
+    text: "Planning brings tasks, Focus Sprint, and your editable Daily Routine together. You can schedule a task for tomorrow or the following day; it stays out of today’s list until its scheduled date.",
+    tip: "On Today, Minimum Viable Day can offer a small plan that fits your energy. Change or skip any suggestion."
+  },
+  {
+    title: "Set reminders on your terms",
+    text: "Reminders are in-app alerts. Quiet Hours are in Account → Personalization; a reminder due during that window waits until it ends unless you allow that reminder through.",
+    tip: "When several reminders are waiting, dismiss each alert to release the next one."
   },
   {
     title: "Talk with AI Companion",
-    text: "Use natural language to talk through what is on your mind or ask for a practical next step. The on-device ONNX model is used when available; Offline AI is available when it is not.",
-    tip: "Clearing AI chats removes conversation context but keeps saved AI memory. Review that memory in Account → Personalization."
+    text: "Chat with the on-device model when it is ready, or use the built-in Offline AI for supported actions such as logging a check-in. Recognized arithmetic is calculated locally and shared with the on-device model.",
+    tip: "Clear removes chat history but keeps saved AI Memory. Review or edit that memory in Account → Personalization."
   },
   {
-    title: "Notice patterns over time",
-    text: "Patterns & Progress shows task, sleep, water, and mood trends alongside weekly reflections. Minimum Viable Day can help you choose a small plan that fits your energy today.",
-    tip: "Use Next to switch metrics. Your plan and these observations are flexible guides, not grades or medical advice."
-  },
-  {
-    title: "Connect with friends, if you like",
-    text: "Open Account → Friends → Add Friends and send a request using a username. You can review sent requests, respond to incoming requests, and see your current friends there.",
-    tip: "Add friends to see each other's check-ins for today. Connecting is optional."
+    title: "Reflect without turning it into a grade",
+    text: "Reflect brings together your patterns, progress, and weekly observations. These summaries describe logged information; they are not medical assessments or proof that one habit caused another.",
+    tip: "Your own experience matters more than any score or trend."
   },
   {
     title: "Make the app yours and manage data",
-    text: "Account → Personalization lets you choose a theme and review AI memory. You can use your own public playlist in Music for a Moment. Account → General includes data export/import and Clear All Data.",
-    tip: "Clear All Data permanently removes saved app data, including friends and AI memory. It requires three confirmations, including typing “delete”, and locks the app while clearing. Export a backup first if you may want your data later."
+    text: "Account → Personalization includes themes, Quiet Hours, and AI Memory. Account → General has export, import, and Clear All Data.",
+    tip: "Clear All Data removes saved app data, including AI Memory. Clearing AI chats alone keeps that memory. Export first if you want a backup."
   },
   {
     title: "Shortcuts and getting help",
-    text: "On a computer, use the shortcuts below to jump between dashboard cards. Reopen this guide anytime from Account → Help, visit the <a href=\"https://lumevine.runs-at.dev/faq/\" target=\"_blank\" rel=\"noopener noreferrer\">FAQ</a>, or <a href=\"https://mail.google.com/mail/?view=cm&amp;fs=1&amp;to=support.lumevine@gmail.com\" target=\"_blank\" rel=\"noopener noreferrer\">contact support</a>.",
+    text: "On a computer, use the shortcuts below to jump to cards. Reopen this guide from Account → Help, read the <a href=\"https://lumevine.runs-at.dev/faq/\" target=\"_blank\" rel=\"noopener noreferrer\">FAQ</a>, or <a href=\"https://mail.google.com/mail/?view=cm&amp;fs=1&amp;to=support.lumevine@gmail.com\" target=\"_blank\" rel=\"noopener noreferrer\">contact support</a>.",
     tip: "You can reopen this guide anytime from Account → Help.",
     showShortcutList: true
   }

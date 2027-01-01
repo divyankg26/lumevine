@@ -1155,14 +1155,17 @@
             period that crosses midnight.
           </p>
           <p>
-            Reminders that become due during quiet hours wait until the period
-            ends; they are not discarded. Turning Quiet Hours off releases
-            waiting reminders. When several reminders are released together,
-            they appear one at a time, oldest-added first, with at least one
-            second between them. The same order applies when several reminders
-            become due together. Snoozing for 10 minutes when the snooze would
-            land in Quiet Hours delays it until the quiet period ends, and the
-            reminder countdown explains that delay. Snooze and dismiss controls
+            By default, a reminder due during Quiet Hours waits until the period
+            ends; it is not discarded. For a reminder that falls in Quiet Hours,
+            enable <strong>Allow this reminder during Quiet Hours</strong> on
+            that reminder to let it alert at its scheduled time. This option
+            appears when a reminder falls within the current quiet window, and
+            can appear if you later change its time or Quiet Hours schedule.
+            Waiting reminders are released one at a time, oldest first, and the
+            next one waits until you dismiss the current alert. Turning Quiet
+            Hours off releases waiting reminders. If a 10-minute snooze would
+            land during Quiet Hours, it is delayed until the period ends unless
+            that reminder is allowed through. Snooze and dismiss controls
             appear in the due reminder popup, not on the reminder card.
           </p>
         </div>
@@ -1308,6 +1311,12 @@
             does not write account data. General model replies can still be
             inaccurate or off-topic.
           </p>
+          <p>
+            When the on-device model is available, recognized basic arithmetic
+            is calculated locally and the result is provided to the model.
+            Check important calculations rather than relying on the generated
+            explanation alone.
+          </p>
         </div>
       </details>
 
@@ -1351,9 +1360,9 @@
         <div class="answer">
           <p>
             The on-device model can misunderstand a question, overlook context,
-            or produce incorrect facts. Its listed knowledge cutoff is
-            mid-2024, and it is not intended for knowledge-intensive or
-            programming tasks. A fluent answer is not proof that it is correct.
+            or produce incorrect facts. It may not have current information or
+            handle complex knowledge and programming tasks reliably. A fluent
+            answer is not proof that it is correct.
           </p>
           <div class="steps">
             <ol>
@@ -2021,6 +2030,11 @@
       <details class="faq-item">
         <summary>Lumevine is stuck loading. What should I do?</summary>
         <div class="answer">
+          <p>
+            Dashboard startup continues after 15 seconds if some background
+            data has not finished loading; that information may appear later.
+            If the loading screen remains after that, try the steps below.
+          </p>
           <div class="steps">
             <ol>
               <li>Wait briefly to see whether the page finishes loading.</li>
@@ -2297,6 +2311,9 @@
             player; Lumevine cannot change its Spotify access settings. Your
             selection is saved to your account; choose
             <strong>Reset to default</strong> to return to Lumevine's playlist.
+            Lumevine asks you to confirm; after the reset, choose
+            <strong>Undo</strong> in the confirmation message to restore your
+            previous playlist.
           </p>
         </div>
       </details>
