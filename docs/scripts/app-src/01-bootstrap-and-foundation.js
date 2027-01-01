@@ -3933,10 +3933,13 @@ function scheduleDashboardLoadingShellDisplay() {
 
 function showDashboardLoadingShell() {
   if (!dashboard) return;
+  const isNewLoadingCycle = !dashboardLoadingShellRequested;
   dashboardLoadingShellRequested = true;
-  dashboardLoadingShellRequestedAtMs = Date.now();
-  resetDashboardLoadingProgress();
-  dashboard.classList.add("preload-shell");
+  if (isNewLoadingCycle) {
+    dashboardLoadingShellRequestedAtMs = Date.now();
+    resetDashboardLoadingProgress();
+    dashboard.classList.add("preload-shell");
+  }
   if (dashboardLoadingShellDelayTimer) {
     clearTimeout(dashboardLoadingShellDelayTimer);
     dashboardLoadingShellDelayTimer = null;
@@ -4189,6 +4192,23 @@ async function initializeAuthenticatedSessionCore(user) {
     }
 
     renderStartupBehaviorMemory();
+    const localAiStartupStartedAtMs = Date.now();
+    const localAiStartupDeadlineAtMs = localAiStartupStartedAtMs + 2500;
+    const localAiStartupPromise = initializeLocalAiModel();
+    await Promise.race([
+      localAiStartupPromise,
+      new Promise((resolve) => setTimeout(
+        resolve,
+        Math.max(0, localAiStartupDeadlineAtMs - Date.now())
+      ))
+    ]);
+    const aiLoadingMinimumRemainingMs = Math.max(
+      0,
+      1200 - (Date.now() - localAiStartupStartedAtMs)
+    );
+    if (aiLoadingMinimumRemainingMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, aiLoadingMinimumRemainingMs));
+    }
     completeDashboardLoadingProgress();
     await new Promise((resolve) => setTimeout(resolve, 450));
     if (auth.currentUser?.uid !== user.uid) return;
@@ -4222,7 +4242,7 @@ async function initializeAuthenticatedSessionCore(user) {
         });
       });
 
-    void initializeLocalAiModel()
+    void localAiStartupPromise
       .then(() => {
         if (auth.currentUser?.uid === user.uid) notifyLocalAiFallbackIfNeeded();
       })

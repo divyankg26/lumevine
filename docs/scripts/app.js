@@ -3933,10 +3933,13 @@ function scheduleDashboardLoadingShellDisplay() {
 
 function showDashboardLoadingShell() {
   if (!dashboard) return;
+  const isNewLoadingCycle = !dashboardLoadingShellRequested;
   dashboardLoadingShellRequested = true;
-  dashboardLoadingShellRequestedAtMs = Date.now();
-  resetDashboardLoadingProgress();
-  dashboard.classList.add("preload-shell");
+  if (isNewLoadingCycle) {
+    dashboardLoadingShellRequestedAtMs = Date.now();
+    resetDashboardLoadingProgress();
+    dashboard.classList.add("preload-shell");
+  }
   if (dashboardLoadingShellDelayTimer) {
     clearTimeout(dashboardLoadingShellDelayTimer);
     dashboardLoadingShellDelayTimer = null;
@@ -4189,6 +4192,23 @@ async function initializeAuthenticatedSessionCore(user) {
     }
 
     renderStartupBehaviorMemory();
+    const localAiStartupStartedAtMs = Date.now();
+    const localAiStartupDeadlineAtMs = localAiStartupStartedAtMs + 2500;
+    const localAiStartupPromise = initializeLocalAiModel();
+    await Promise.race([
+      localAiStartupPromise,
+      new Promise((resolve) => setTimeout(
+        resolve,
+        Math.max(0, localAiStartupDeadlineAtMs - Date.now())
+      ))
+    ]);
+    const aiLoadingMinimumRemainingMs = Math.max(
+      0,
+      1200 - (Date.now() - localAiStartupStartedAtMs)
+    );
+    if (aiLoadingMinimumRemainingMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, aiLoadingMinimumRemainingMs));
+    }
     completeDashboardLoadingProgress();
     await new Promise((resolve) => setTimeout(resolve, 450));
     if (auth.currentUser?.uid !== user.uid) return;
@@ -4222,7 +4242,7 @@ async function initializeAuthenticatedSessionCore(user) {
         });
       });
 
-    void initializeLocalAiModel()
+    void localAiStartupPromise
       .then(() => {
         if (auth.currentUser?.uid === user.uid) notifyLocalAiFallbackIfNeeded();
       })
@@ -19322,14 +19342,21 @@ function completeDashboardLoadingProgress() {
   const fill = document.getElementById("dashboardLoadingFill");
   if (!track || !fill) return;
 
+  const currentPercentage = Number(track.getAttribute("aria-valuenow"));
+  const completedPercentage = Number.isFinite(currentPercentage)
+    ? Math.min(100, Math.max(AI_LOADING_PROGRESS_START, currentPercentage))
+    : AI_LOADING_PROGRESS_START;
   stopDashboardLoadingMessageSequence();
   track.classList.remove("is-ai-loading");
   track.classList.add("is-dashboard-ready");
   track.setAttribute("aria-label", "Dashboard loading progress");
-  track.setAttribute("aria-valuetext", "Dashboard ready; preparing on-device AI");
-  track.setAttribute("aria-valuenow", String(AI_LOADING_PROGRESS_START));
+  track.setAttribute(
+    "aria-valuetext",
+    completedPercentage === 100 ? "Dashboard ready" : "Dashboard ready; preparing on-device AI"
+  );
+  track.setAttribute("aria-valuenow", String(completedPercentage));
   delete fill.dataset.indeterminate;
-  fill.style.width = `${AI_LOADING_PROGRESS_START}%`;
+  fill.style.width = `${completedPercentage}%`;
 }
 
 async function getCachedLocalAiFiles(cacheKey) {
