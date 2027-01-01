@@ -26,6 +26,28 @@
   const title = document.querySelector("[data-app-view-title]");
   const description = document.querySelector("[data-app-view-description]");
   const grid = document.querySelector(".app-dashboard-grid");
+  const dashboard = document.querySelector(".dashboard");
+  const cardIntroDurationMs = 1300;
+  let cardIntroStarted = false;
+  let cardIntroTimer = 0;
+
+  function finishInitialCardIntro() {
+    window.clearTimeout(cardIntroTimer);
+    dashboard?.classList.remove("cards-intro");
+  }
+
+  function startInitialCardIntro() {
+    if (
+      cardIntroStarted
+      || !dashboard
+      || dashboard.classList.contains("preload-shell")
+      || getComputedStyle(dashboard).display === "none"
+    ) return;
+
+    cardIntroStarted = true;
+    dashboard.classList.add("cards-intro");
+    cardIntroTimer = window.setTimeout(finishInitialCardIntro, cardIntroDurationMs);
+  }
 
   function selectView(view, shouldScroll = true) {
     const copy = viewCopy[view];
@@ -50,13 +72,20 @@
 
   buttons.forEach((button) => {
     button.addEventListener("click", () => {
+      finishInitialCardIntro();
       selectView(button.dataset.appViewButton);
     });
   });
 
   window.setDashboardView = (view, shouldScroll = true) => {
+    finishInitialCardIntro();
     selectView(view, shouldScroll);
   };
 
   selectView("today", false);
+  if (dashboard) {
+    const dashboardObserver = new MutationObserver(startInitialCardIntro);
+    dashboardObserver.observe(dashboard, { attributes: true, attributeFilter: ["class", "style"] });
+    startInitialCardIntro();
+  }
 })();

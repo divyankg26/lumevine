@@ -428,6 +428,23 @@ body button:not(.theme-choice):not(.app-view-button){
   --accent:var(--button-end);
 }
 
+#minimumDayTryAnotherBtn,
+#minimumDayTryAnotherBtn:hover:not(:disabled),
+#minimumDayTryAnotherBtn:active:not(:disabled),
+#minimumDayTryAnotherBtn:focus-visible{
+  background:transparent;
+  box-shadow:none;
+  filter:none;
+  transform:none;
+}
+
+#minimumDayTryAnotherBtn::before,
+#minimumDayTryAnotherBtn:hover::before,
+#minimumDayTryAnotherBtn:focus-visible::before{
+  background:none;
+  opacity:0;
+}
+
 .app-dashboard-grid .dashboard-focus-card{
   padding:22px 24px;
 }

@@ -1188,7 +1188,11 @@ body.clear-data-locked{
   scroll-margin-block:18px;
   position:relative;
   transition:transform .18s cubic-bezier(.2,.75,.25,1), border-color .18s ease-out;
-  animation:cardRise var(--motion-slow) var(--ease-gentle);
+  animation:none;
+}
+
+.dashboard.cards-intro .card{
+  animation:cardRise var(--motion-slow) var(--ease-gentle) both;
 }
 
 @media (hover:hover) and (pointer:fine){
@@ -1215,6 +1219,10 @@ body.clear-data-locked{
   .card{
     animation:none;
     transition:none;
+  }
+
+  .dashboard.cards-intro .card{
+    animation:none;
   }
 
   .card:hover{
