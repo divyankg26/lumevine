@@ -1125,6 +1125,20 @@ body.popup-scroll-locked{
   width:100%;
 }
 
+.welcome-guide-skip-mobile{
+  display:none;
+}
+
+@media (max-width:640px){
+  .welcome-guide-skip-desktop{
+    display:none;
+  }
+
+  .welcome-guide-skip-mobile{
+    display:inline;
+  }
+}
+
 #guidePrevBtn:disabled{
   opacity:.55;
   cursor:not-allowed;
