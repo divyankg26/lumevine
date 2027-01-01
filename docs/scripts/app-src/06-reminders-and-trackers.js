@@ -5117,6 +5117,11 @@ Object.assign(window, {
 
 })().catch((err) => {
   console.error("Lumevine failed to start:", err);
+  const splash = document.getElementById("splash");
+  if (splash) {
+    splash.classList.add("hide");
+    setTimeout(() => splash.remove(), 1000);
+  }
   const signInModal = document.getElementById("signInModal");
   if (signInModal) signInModal.style.display = "flex";
 });

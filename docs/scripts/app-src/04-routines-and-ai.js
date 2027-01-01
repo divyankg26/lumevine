@@ -2222,6 +2222,7 @@ function getCrashRiskSnapshot() {
 
 function updateCrashPreventionUI() {
   if (!crashRiskValue || !crashRiskLevel || !crashRiskReason) return;
+  if (document.body.classList.contains("splash-active")) return;
   const snapshot = getCrashRiskSnapshot();
   crashRiskValue.innerText = `${snapshot.risk}/100`;
   crashRiskLevel.innerText = snapshot.risk >= 70

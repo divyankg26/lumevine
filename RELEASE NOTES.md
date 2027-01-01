@@ -1,8 +1,5 @@
 # Release Notes:
 
-- Fixed the loading screen flickering and restarting during startup.
-Repeated startup calls now preserve the current message and progress.
+- Restored the splash screen and its original startup timing: a 2-second minimum display, 1-second fade-out, and a 500ms delay before the dashboard loader appears.
 
-- Restored the intended order: regular dashboard loading messages first, followed by AI loading progress.
-
-- Fixed the progress bar jumping backward after AI reaches 100%; completion now preserves the current progress.
+- Kept the dashboard loading sequence and AI progress fixes intact.

@@ -1031,6 +1031,7 @@ const emailVerificationResultEyebrow = document.getElementById("emailVerificatio
 const emailVerificationResultTitle = document.getElementById("emailVerificationResultTitle");
 const emailVerificationResultMessage = document.getElementById("emailVerificationResultMessage");
 const emailVerificationResultAction = document.getElementById("emailVerificationResultAction");
+const splash = document.getElementById("splash");
 const signInModal = document.getElementById("signInModal");
 const dashboard = document.querySelector(".dashboard");
 const accountBtn = document.getElementById("accountBtn");
@@ -1798,12 +1799,15 @@ dailyRoutineDeleteModal?.addEventListener("click", (event) => {
   if (event.target === dailyRoutineDeleteModal) closeDailyRoutineDeleteModal();
 });
 
-// ---------- AUTH CHECK ----------
+// ---------- SPLASH + AUTH CHECK ----------
+document.documentElement.classList.add("splash-active");
+document.body.classList.add("splash-active");
 if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+let splashRemoved = false;
+let splashRemovedAtMs = 0;
 let dashboardLoadingShellRequested = false;
 let dashboardLoadingShellDelayTimer = null;
-let dashboardLoadingShellRequestedAtMs = 0;
-const DASHBOARD_LOADING_DELAY_MS = 500;
+const DASHBOARD_LOADING_AFTER_SPLASH_DELAY_MS = 500;
 let appBackGuardInitialized = false;
 let welcomeBackThisSession = false;
 
@@ -1917,6 +1921,22 @@ function initializeUniversalBackHandling() {
     if (!isEditableElementActive()) return;
     ensureAppBackGuardState("input-focus");
   });
+}
+
+function hideSplash() {
+  if (splashRemoved || !splash) return;
+  splash.classList.add("hide");
+  setTimeout(() => {
+    if (!splashRemoved) {
+      splash.remove();
+      splashRemoved = true;
+      splashRemovedAtMs = Date.now();
+      document.body.classList.remove("splash-active");
+      document.documentElement.classList.remove("splash-active");
+      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+      scheduleDashboardLoadingShellDisplay();
+    }
+  }, 1000);
 }
 
 function updateAccountButtonScrollState() {
@@ -2933,6 +2953,13 @@ async function clearAllAccountData() {
   }
 }
 
+const SPLASH_MIN_VISIBLE_MS = 2000;
+const splashBootStartedAtMs = Date.now();
+
+function getRemainingSplashDelayMs() {
+  return Math.max(0, SPLASH_MIN_VISIBLE_MS - (Date.now() - splashBootStartedAtMs));
+}
+
 try {
   onAuthStateChanged(auth, (user) => {
     authStateChangeSequence += 1;
@@ -2941,12 +2968,14 @@ try {
       clearTimeout(authStateDelayTimer);
       authStateDelayTimer = null;
     }
+    const splashDelayMs = getRemainingSplashDelayMs();
     authStateDelayTimer = setTimeout(async () => {
       authStateDelayTimer = null;
       if (currentAuthSequence !== authStateChangeSequence) return;
       if (user) {
         if (signupFlowInProgress) {
           hideDashboardLoadingShell();
+          hideSplash();
           return;
         }
         if (!user.emailVerified && !isGoogleProviderUser(user)) {
@@ -2954,10 +2983,12 @@ try {
           const suppressUnverifiedPrompt = Date.now() < Number(suppressUnverifiedSigninPromptUntilMs || 0);
           if (suppressUnverifiedPrompt) {
             hideDashboardLoadingShell();
+            hideSplash();
             return;
           }
           if (!user.emailVerified && !isGoogleProviderUser(user)) {
             openEmailVerificationGate(user);
+            hideSplash();
             return;
           }
         }
@@ -2981,6 +3012,7 @@ try {
             }
             await signOut(auth);
             hideDashboardLoadingShell();
+            hideSplash();
             return;
           }
         }
@@ -2988,6 +3020,7 @@ try {
         const googleIdentityReady = await ensureGoogleIdentitySetupIfNeeded(user);
         if (!googleIdentityReady) {
           hideDashboardLoadingShell();
+          hideSplash();
           return;
         }
         if (currentAuthSequence !== authStateChangeSequence) return;
@@ -2998,12 +3031,14 @@ try {
           structuredLog('error', 'auth.session_init', err?.message || String(err), { userId: user.uid });
           recoverAuthenticatedShell(user);
         }
+        hideSplash();
       } else {
         if (emailVerificationGate) emailVerificationGate.style.display = "none";
         if (emailVerificationResultModal) emailVerificationResultModal.style.display = "none";
         emailVerificationGateUserId = "";
         verificationEmailSentForGate = false;
         hideDashboardLoadingShell();
+        hideSplash();
         authenticatedSessionInitializationUserId = "";
         authenticatedSessionInitializationPromise = null;
         if (lastAuthenticatedUserId) {
@@ -3179,10 +3214,12 @@ try {
         resetAllLimitUIs();
         updateClearDataButtonState();
       }
-    }, 0);
+    }, splashDelayMs);
   });
 } catch (_) {
+  const splashDelayMs = getRemainingSplashDelayMs();
   setTimeout(() => {
+    hideSplash();
     signInModal.style.display = "flex";
     setPageTitle("signin");
     dashboard.style.display = "none";
@@ -3193,9 +3230,10 @@ try {
     startDisplayNameEditCooldown(0);
     closeAccountPanel();
     updateAccountPanel(null);
-  }, 0);
+  }, splashDelayMs);
 }
 
+setTimeout(hideSplash, 2000);
 initializeUniversalBackHandling();
 
 // ---------- SIGN-IN / SIGN-UP ----------
@@ -3905,7 +3943,7 @@ function scheduleDashboardLoadingShellDisplay() {
   if (
     !dashboardLoadingShellRequested
     || !dashboard
-    || !dashboardLoadingShellRequestedAtMs
+    || !splashRemovedAtMs
     || dashboardLoadingShellDelayTimer
   ) return;
   if (signInModal && window.getComputedStyle(signInModal).display !== "none") {
@@ -3917,7 +3955,7 @@ function scheduleDashboardLoadingShellDisplay() {
   }
   const delayMs = Math.max(
     0,
-    dashboardLoadingShellRequestedAtMs + DASHBOARD_LOADING_DELAY_MS - Date.now()
+    splashRemovedAtMs + DASHBOARD_LOADING_AFTER_SPLASH_DELAY_MS - Date.now()
   );
   dashboardLoadingShellDelayTimer = setTimeout(() => {
     dashboardLoadingShellDelayTimer = null;
@@ -3936,7 +3974,6 @@ function showDashboardLoadingShell() {
   const isNewLoadingCycle = !dashboardLoadingShellRequested;
   dashboardLoadingShellRequested = true;
   if (isNewLoadingCycle) {
-    dashboardLoadingShellRequestedAtMs = Date.now();
     resetDashboardLoadingProgress();
     dashboard.classList.add("preload-shell");
   }
@@ -3950,7 +3987,10 @@ function showDashboardLoadingShell() {
     scheduleDashboardLoadingShellDisplay();
     return;
   }
-  if (Date.now() < dashboardLoadingShellRequestedAtMs + DASHBOARD_LOADING_DELAY_MS) {
+  if (
+    !splashRemovedAtMs
+    || Date.now() < splashRemovedAtMs + DASHBOARD_LOADING_AFTER_SPLASH_DELAY_MS
+  ) {
     dashboard.style.display = "none";
     scheduleDashboardLoadingShellDisplay();
     return;
@@ -3965,7 +4005,6 @@ function showDashboardLoadingShell() {
 
 function hideDashboardLoadingShell() {
   dashboardLoadingShellRequested = false;
-  dashboardLoadingShellRequestedAtMs = 0;
   if (dashboardLoadingShellDelayTimer) {
     clearTimeout(dashboardLoadingShellDelayTimer);
     dashboardLoadingShellDelayTimer = null;
@@ -4002,6 +4041,7 @@ function recoverIfAuthenticatedShellIsStuck(reason, error) {
   if (!user?.uid || !dashboardIsPreloading || intentionalGateOpen) return;
   structuredLog('error', reason, error?.message || String(error || 'Startup failure'), { userId: user.uid });
   recoverAuthenticatedShell(user);
+  hideSplash();
 }
 
 window.addEventListener('unhandledrejection', (event) => {
@@ -4675,6 +4715,7 @@ setInterval(() => {
     || accountBtn?.style?.display === 'none';
   if (shellMissing) {
     recoverAuthenticatedShell(user);
+    hideSplash();
   }
 }, 2000);
 

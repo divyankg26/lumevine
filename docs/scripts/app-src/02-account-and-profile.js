@@ -316,6 +316,7 @@ async function handleEmailVerificationResultAction() {
     structuredLog("error", "auth.session_init", error?.message || String(error), { userId: user.uid });
     recoverAuthenticatedShell(user);
   }
+  hideSplash();
 }
 
 async function signOutFromEmailVerificationGate() {
@@ -1180,6 +1181,7 @@ async function handleAuth() {
       if (!credential.user.emailVerified && !skipEmailVerificationGate) {
         clearPendingRequestLoginAlertFlag();
         openEmailVerificationGate(credential.user);
+        hideSplash();
         return;
       }
       if (credential.user.emailVerified && !skipEmailVerificationGate) {
