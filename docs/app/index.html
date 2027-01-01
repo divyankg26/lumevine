@@ -8,18 +8,18 @@
 <meta name="description" content="Sign in to Lumevine or create an account to track personal check-ins, shape flexible routines, and reflect on your well-being at your own pace.">
 <link rel="canonical" href="https://lumevine.runs-at.dev/app/">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#E9DDED">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#E9DDED">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#E9DDED">
+<meta name="theme-color" content="#24104F">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#24104F">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#24104F">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="msapplication-navbutton-color" content="#E9DDED">
+<meta name="msapplication-navbutton-color" content="#24104F">
 
 <script>
   (function () {
     try {
       var theme = localStorage.getItem("lumevine_theme_last");
       var legacyThemes = { burgundy: "orchid", glacier: "mist", nature: "moss" };
-      var themeColors = { orchid: "#E9DDED", mist: "#DDEFFA", moss: "#E5EDE1" };
+      var themeColors = { orchid: "#24104F", mist: "#102E55", moss: "#123B38" };
       theme = legacyThemes[theme] || theme;
       if (theme === "orchid" || theme === "mist" || theme === "moss") {
         document.documentElement.dataset.theme = theme;
@@ -34,10 +34,11 @@
   }());
 </script>
 
-<link rel="stylesheet" href="../styles/base.css?v=20261206-2">
-<link rel="stylesheet" href="../styles/layout.css?v=20261206-3">
-<link rel="stylesheet" href="../styles/components.css?v=20261205-13">
+<link rel="stylesheet" href="../styles/base.css?v=20270101-3">
+<link rel="stylesheet" href="../styles/layout.css?v=20270101-3">
+<link rel="stylesheet" href="../styles/components.css?v=20270101-16">
 <link rel="stylesheet" href="../styles/responsive.css?v=20261202-1">
+<link rel="stylesheet" href="../styles/app-redesign.css?v=20270101-13">
 </head>
 <body>
 
@@ -67,6 +68,39 @@
     <p onclick="toggleAuth()"><span id="toggleText">Don't have an account? Sign Up</span></p>
     <p id="signInError" style="color:red; display:none;">Error message here!</p>
   </div>
+</div>
+
+<div id="emailVerificationGate">
+  <section class="email-verification-card" role="dialog" aria-modal="true" aria-labelledby="emailVerificationTitle" aria-describedby="emailVerificationInstructions">
+    <div class="email-verification-heading">
+      <span class="email-verification-step" aria-hidden="true">01</span>
+      <div>
+        <p class="email-verification-eyebrow">ACCOUNT ACCESS</p>
+        <h2 id="emailVerificationTitle">Email not verified</h2>
+      </div>
+    </div>
+    <p id="emailVerificationInstructions" class="email-verification-intro">Verify your email to continue to Lumevine. Your dashboard stays locked until verification is confirmed.</p>
+    <div class="email-verification-next-step">
+      <strong>Next step</strong>
+      <span>Click <b>Send Verification Email</b> below. Then open the message in your inbox and follow its verification link.</span>
+    </div>
+    <p id="emailVerificationGateStatus" class="email-verification-status" role="status" aria-live="polite" hidden></p>
+    <div class="email-verification-actions">
+      <button id="emailVerificationSendButton" type="button" onclick="sendVerificationEmailFromGate()">Send Verification Email</button>
+      <button id="emailVerificationCheckButton" type="button" onclick="checkEmailVerificationStatus()">Check Verification Status</button>
+      <button id="emailVerificationSignOutButton" type="button" onclick="signOutFromEmailVerificationGate()">Sign Out</button>
+    </div>
+  </section>
+</div>
+
+<div id="emailVerificationResultModal">
+  <section class="email-verification-result-card" role="alertdialog" aria-modal="true" aria-labelledby="emailVerificationResultTitle" aria-describedby="emailVerificationResultMessage">
+    <div id="emailVerificationResultIcon" class="email-verification-result-icon" data-state="info" aria-hidden="true">i</div>
+    <p id="emailVerificationResultEyebrow" class="email-verification-eyebrow">VERIFICATION CHECK</p>
+    <h2 id="emailVerificationResultTitle">Email verified</h2>
+    <p id="emailVerificationResultMessage">Your email is verified. Continue to start loading your dashboard.</p>
+    <button id="emailVerificationResultAction" type="button" onclick="handleEmailVerificationResultAction()">Continue to Lumevine</button>
+  </section>
 </div>
 
 <div id="wellnessScoreInfoModal" onclick="closeWellnessScoreInfoModal(event)">
@@ -170,7 +204,7 @@
         <li><strong>Basic Activity Tracking</strong><p>To operate core account features, the app stores basic account activity metadata such as your account creation date and last login date. This tracking is limited to product operation, reliability, and account security.</p></li>
         <li><strong>Wellness Estimates</strong><p>Wellness scores, mood-risk estimates, burnout forecasts, trends, and suggested recovery actions are provided for general informational and self-reflection purposes only. They are estimates generated from information available in the app, including user-entered mood, sleep, hydration, productivity, gratitude, challenge, and recovery activity data. They may be incomplete, inaccurate, or out of date, and are not medical assessments, diagnoses, treatment recommendations, or a substitute for advice from a qualified healthcare professional. Do not use them to make medical decisions. If you have health concerns, seek advice from a qualified professional.</p></li>
       </ol>
-      <p class="terms-closing">All rights reserved. Unauthorized copying, distribution, or commercial use is strictly prohibited.</p>
+      <p class="terms-closing">© 2027 Lumevine. All rights reserved. Unauthorized copying, distribution, or commercial use is strictly prohibited.</p>
     </div>
     <p class="tos-privacy-link">You can view our Privacy Policy <a href="https://lumevine.runs-at.dev/privacy/" target="_blank" rel="noopener noreferrer">here</a>.</p>
     <label class="tos-consent">
@@ -184,12 +218,19 @@
   </div>
 </div>
 
-<header>
-  <h1>Lumevine</h1>
-  <p>A calmer way to make everyday progress.</p>
+<header class="app-brand-header">
+  <div>
+    <span class="app-brand-name">Lumevine</span>
+    <p>A little space to check in, plan, and reset.</p>
+  </div>
 </header>
 
-<button id="accountBtn" onclick="toggleAccountPanel()">Account</button>
+<button id="accountBtn" type="button" aria-label="Account" title="Account" onclick="toggleAccountPanel()">
+  <svg class="account-button-icon" aria-hidden="true" focusable="false" viewBox="0 0 28 28" fill="none">
+    <circle cx="8.5" cy="8" r="3" stroke="currentColor" stroke-width="1.8"/>
+    <path d="M2.7 20.6c.42-3.15 2.32-4.75 5.8-4.75s5.38 1.6 5.8 4.75M17.2 7.8H25M17.2 13H23M17.2 18.2H25" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+  </svg>
+</button>
 
 <div id="accountPanel">
   <h3 class="account-title">👤 Account</h3>
@@ -208,7 +249,6 @@
     <button id="editDisplayNameBtn" onclick="editAccountDisplayName()">Edit Display Name</button>
     <p id="accountDisplayNameError" class="limit-note" style="display:none;"></p>
     <div class="account-row"><b>Email:</b> <span id="accountEmail">-</span></div>
-    <div class="account-row"><b>Verification:</b> <span id="accountVerifyStatus">-</span></div>
     <button id="accountResetPasswordBtn" onclick="sendAccountResetPasswordEmail()">Change Password</button>
     <p id="accountResetPasswordStatus" class="soft-note" role="status" aria-live="polite"></p>
     <button id="clearDataBtn" onclick="clearAllAccountData()">Clear All Data</button>
@@ -414,6 +454,36 @@
   </div>
 </div>
 
+<div id="taskScheduleModal" class="app-dialog-modal task-schedule-modal" aria-hidden="true" onclick="closeTaskScheduleModal(event)">
+  <div class="import-transfer-card app-dialog-card task-schedule-card" role="dialog" aria-modal="true" aria-labelledby="taskScheduleTitle" aria-describedby="taskScheduleSummary" onclick="event.stopPropagation()">
+    <p class="app-dialog-eyebrow">PLAN AHEAD</p>
+    <h3 id="taskScheduleTitle">Schedule this task</h3>
+    <p id="taskScheduleSummary" class="import-transfer-note task-schedule-summary"></p>
+    <div class="task-schedule-options" role="radiogroup" aria-label="Choose a day for this task">
+      <label class="task-schedule-option">
+        <input type="radio" name="taskScheduleDate" value="1" checked>
+        <span class="task-schedule-option-copy">
+          <strong>Tomorrow</strong>
+          <small id="taskScheduleTomorrowDate"></small>
+        </span>
+        <span class="task-schedule-radio" aria-hidden="true"></span>
+      </label>
+      <label class="task-schedule-option">
+        <input type="radio" name="taskScheduleDate" value="2">
+        <span class="task-schedule-option-copy">
+          <strong id="taskScheduleFollowingLabel"></strong>
+          <small id="taskScheduleFollowingDate"></small>
+        </span>
+        <span class="task-schedule-radio" aria-hidden="true"></span>
+      </label>
+    </div>
+    <div class="import-transfer-actions">
+      <button type="button" class="import-transfer-cancel" onclick="closeTaskScheduleModal()">Cancel</button>
+      <button id="taskScheduleConfirmBtn" type="button" onclick="confirmTaskSchedule()">Schedule task</button>
+    </div>
+  </div>
+</div>
+
 <div id="reminderAlertModal" class="app-dialog-modal reminder-alert-modal" aria-hidden="true">
   <div class="import-transfer-card app-dialog-card reminder-alert-card" role="alertdialog" aria-modal="true" aria-labelledby="reminderAlertTitle" aria-describedby="reminderAlertMessage">
     <p class="app-dialog-eyebrow">REMINDER</p>
@@ -600,7 +670,44 @@
 </div>
 
 <!-- Today's Focus -->
-<section class="card dashboard-focus-card" aria-labelledby="todayFocusTitle">
+<aside class="app-sidebar" aria-label="App navigation">
+  <div class="app-sidebar-brand">Lumevine</div>
+  <p class="app-sidebar-label">YOUR SPACE</p>
+  <nav class="app-sidebar-nav" aria-label="Dashboard sections">
+    <button type="button" class="app-view-button" data-app-view-button="today" aria-current="page">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 11.5 12 5l8 6.5M6.5 10v9h11v-9M10 19v-5h4v5"/></svg>
+      <span>Today</span>
+    </button>
+    <button type="button" class="app-view-button" data-app-view-button="check-in">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h3l2-5 4 10 2-5h5"/></svg>
+      <span>Check-in</span>
+    </button>
+    <button type="button" class="app-view-button" data-app-view-button="plan">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="14" rx="2"/><path d="M8 4v4M16 4v4M4 10h16"/></svg>
+      <span>Planning</span>
+    </button>
+    <button type="button" class="app-view-button" data-app-view-button="reflect">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M7 15l4-4 3 2 5-6"/></svg>
+      <span>Reflect</span>
+    </button>
+    <button type="button" class="app-view-button" data-app-view-button="more">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
+      <span>More</span>
+    </button>
+  </nav>
+  <p class="app-sidebar-footer">Your pace is enough.</p>
+</aside>
+
+<main class="app-dashboard-main">
+<div class="app-dashboard-heading">
+  <div>
+    <p class="app-dashboard-kicker">YOUR SPACE</p>
+    <h1 data-app-view-title>Today, at your pace</h1>
+    <p data-app-view-description>A calm overview of what matters to you today.</p>
+  </div>
+</div>
+<div class="app-dashboard-grid">
+<section class="card dashboard-focus-card" data-app-view="today" aria-labelledby="todayFocusTitle">
 <div class="dashboard-focus-heading">
   <div>
     <p class="dashboard-eyebrow">Today</p>
@@ -645,18 +752,18 @@
     </div>
   </div>
 </div>
-<div class="dashboard-priorities">
-  <p class="dashboard-section-label">Today's priorities</p>
+<details class="dashboard-priorities">
+  <summary class="dashboard-section-label">Gentle ideas for today</summary>
   <ol id="todayFocusPriorities">
     <li>Take a moment to notice how you feel.</li>
     <li>Choose one manageable next step.</li>
     <li>Make room for rest when you can.</li>
   </ol>
-</div>
+</details>
 </section>
 
 <!-- AI Companion -->
-<div class="card scroll-card ai-companion-card">
+<div class="card scroll-card ai-companion-card" data-app-view="reflect">
 <div class="ai-header-row">
 <div class="ai-header-title">
   <h2>🤖 AI Companion</h2>
@@ -674,7 +781,7 @@
 </div>
 
 <!-- Reminders -->
-<div class="card scroll-card">
+<div class="card scroll-card" data-app-view="plan">
 <h2>⏰ Gentle Reminders</h2>
 <p class="micro-tip">Set a kind, specific reminder for something you would like to remember.</p>
 <div class="input-group">
@@ -696,11 +803,12 @@
 </div>
 
 <!-- Tasks -->
-<div class="card scroll-card">
-<h2>📋 Tasks &amp; Focus</h2>
+<div class="card scroll-card" data-app-view="plan">
+<h2>📊 Tasks &amp; Focus</h2>
 <p class="micro-tip">Choose one small next step; it is okay to keep your list short.</p>
-<div class="input-group">
+<div class="input-group task-input-group">
 <input id="task" placeholder="A task to remember">
+<button id="taskScheduleBtn" class="task-schedule-trigger" type="button" onclick="openTaskScheduleModal()">Schedule</button>
 <button id="taskAddBtn" onclick="addTask()">Add Task</button>
 </div>
 <p id="taskResetCountdown" class="reset-hint reset-countdown-alert"></p>
@@ -710,7 +818,7 @@
 </div>
 
 <!-- Sleep -->
-<div class="card sleep-card">
+<div class="card sleep-card" data-app-view="check-in">
 <h2>💤 Sleep &amp; Rest</h2>
 <p class="micro-tip">A sleep log is just a snapshot—there is no need to make it perfect.</p>
 <input type="number" id="sleepInput" placeholder="Hours slept" min="0.1" step="0.1">
@@ -728,7 +836,7 @@
 </div>
 
 <!-- Mood Tracker -->
-<div class="card scroll-card">
+<div class="card scroll-card" data-app-view="check-in">
 <h2>🧘 Mood Check-in</h2>
 <p class="micro-tip">Take a moment to notice how you are feeling; every mood is welcome here.</p>
 <select id="mood">
@@ -747,7 +855,7 @@
 </div>
 
 <!-- Water -->
-<div class="card scroll-card">
+<div class="card scroll-card" data-app-view="check-in">
 <h2>💧 Hydration</h2>
 <p class="micro-tip">Set a personal daily goal if you like, then log your current total for today. A new log replaces the previous total.</p>
 <div class="water-field-group">
@@ -768,7 +876,7 @@
 </div>
 
 <!-- Grocery Finance -->
-<div class="card">
+<div class="card" data-app-view="more">
 <h2>🧾 Grocery Planning</h2>
 <p class="micro-tip">Turn a monthly budget into a practical weekly shopping rhythm.</p>
 <input id="gCost" placeholder="Monthly grocery budget" inputmode="decimal">
@@ -789,7 +897,7 @@
 </div>
 
 <!-- Wellness Music -->
-<div class="card wellness-music-card">
+<div class="card wellness-music-card" data-app-view="more">
 <h2>🎵 Music for a Moment</h2>
 <p class="micro-tip">Press play for a pause, a little focus, or simply a sound you enjoy.</p>
 <iframe id="wellnessMusicFrame" style="border-radius:14px" src="https://open.spotify.com/embed/playlist/37i9dQZF1DX3rxVfibe1L0?utm_source=generator&amp;theme=0" width="100%" height="190" allow="encrypted-media; autoplay" title="Wellness Music"></iframe>
@@ -800,27 +908,45 @@
 </div>
 </div>
 
-<!-- Time Traveller Mirror -->
-<div class="card scroll-card future-self-reflection-card">
-<div class="ai-header-row">
-<h2>🔭 Future Self Reflection</h2>
-<button id="timeMirrorClearBtn" class="ai-clear-btn" onclick="clearTimeMirror()">Clear</button>
+<!-- Focus Sprint -->
+<div class="card focus-sprint-card" data-app-view="plan">
+<h2>⏱️ Focus Sprint</h2>
+<p class="micro-tip">Give one small task a little space. Pause or stop whenever you need.</p>
+<label class="focus-sprint-task-label" for="focusSprintTask">One thing to focus on <span>Optional</span></label>
+<input id="focusSprintTask" maxlength="120" placeholder="A task or next step">
+<div class="focus-sprint-timer-panel">
+  <div class="focus-sprint-duration-field">
+    <label for="focusSprintDuration">Time block</label>
+    <select id="focusSprintDuration">
+      <option value="5">5 minutes</option>
+      <option value="10" selected>10 minutes</option>
+      <option value="15">15 minutes</option>
+      <option value="25">25 minutes</option>
+    </select>
+  </div>
+  <div id="focusSprintClock" class="focus-sprint-clock" role="timer" aria-live="off">10:00</div>
 </div>
-<p class="micro-tip">Imagine a future you would like to move toward, at your own pace.</p>
-<input id="futureTask" placeholder="Something you would like to work toward">
-<button id="timeMirrorCheckBtn" onclick="timeTraveller()">Reflect</button>
-<div id="timeMirror"></div>
+<div id="focusSprintProgress" class="focus-sprint-progress" role="progressbar" aria-label="Focus sprint progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+  <span id="focusSprintProgressFill"></span>
+</div>
+<p id="focusSprintStatus" class="focus-sprint-status" role="status" aria-live="polite">Choose one small thing, then start when you feel ready.</p>
+<div class="focus-sprint-actions">
+  <button id="focusSprintStartBtn" type="button">Start 10-minute sprint</button>
+  <button id="focusSprintPauseBtn" type="button" class="focus-sprint-secondary" hidden>Pause</button>
+  <button id="focusSprintEndBtn" type="button" class="focus-sprint-secondary" hidden>End early</button>
+</div>
 </div>
 
 <!-- Motivational Quotes -->
-<div class="card">
+<div class="card" data-app-view="more">
 <h2>💡 Words to Carry With You</h2>
-<p id="quoteDisplay"></p>
-<button onclick="newQuote()">Another Quote</button>
+<p class="micro-tip">Selected quotes include links to their original texts.</p>
+<p id="quoteDisplay" class="quote-display" aria-live="polite"></p>
+<button type="button" onclick="newQuote()">Another Quote</button>
 </div>
 
 <!-- Gratitude Journal -->
-<div class="card scroll-card">
+<div class="card scroll-card" data-app-view="check-in">
 <h2>🙏 Gratitude Journal</h2>
 <p class="micro-tip">A word or one line is plenty. There is no need to find perfect words.</p>
 <textarea id="gratitudeInput" rows="3"></textarea>
@@ -832,7 +958,7 @@
 </div>
 
 <!-- Daily Challenge -->
-<div class="card">
+<div class="card" data-app-view="plan">
 <h2>🍀 A Small Daily Invitation</h2>
 <p class="micro-tip">Treat this as an invitation, not an obligation. A smaller version counts too.</p>
 <p id="dailyChallenge"></p>
@@ -843,7 +969,7 @@
 </div>
 
 <!-- Daily Wellness Score -->
-<div class="card wellness-score-card">
+<div class="card wellness-score-card" data-app-view="reflect">
 <h2>⭐ Today’s Wellness Reflection</h2>
 <div class="wellness-score-row">
   <div id="wellnessScore" class="wellness-badge" data-score="" data-status="Waiting" data-calculated="false">Not Yet Reflected</div>
@@ -857,7 +983,7 @@
 </div>
 
 <!-- Mood & Recovery -->
-<div class="card">
+<div class="card" data-app-view="reflect">
 <h2>🌿 Mood &amp; Recovery</h2>
 <div class="crash-risk-head">
   <div id="crashRiskValue" class="crash-risk-value">0/100</div>
@@ -875,7 +1001,7 @@
 </div>
 
 <!-- Weekly Review + AI Coach -->
-<div class="card scroll-card inner-scroll-card weekly-reflection-card">
+<div class="card scroll-card inner-scroll-card weekly-reflection-card" data-app-view="reflect">
 <h2>📖 Weekly Reflection + AI Coach</h2>
 <div class="card-scroll-body weekly-scroll-body">
 <p id="weeklyRange" class="weekly-range">A gentle look at the past 7 days</p>
@@ -907,7 +1033,7 @@
 </div>
 
 <!-- Adaptive Habit Quest -->
-<div class="card quest-card scroll-card inner-scroll-card" id="questCard">
+<div class="card quest-card scroll-card inner-scroll-card" id="questCard" data-app-view="plan">
 <h2>🐾 Habit Journey</h2>
 <div class="card-scroll-body quest-scroll-body">
 <p class="micro-tip">Choose what feels manageable today. There is no need to do everything.</p>
@@ -928,7 +1054,7 @@
 </div>
 
 <!-- Recovery Outlook -->
-<div class="card burnout-scroll-card">
+<div class="card burnout-scroll-card" data-app-view="reflect">
 <h2>🌱 Recovery Outlook</h2>
 <div id="burnoutRisk" class="burnout-risk">0/100</div>
 <p id="burnoutWindow" class="wellness-status">Steady • Take things at your own pace</p>
@@ -943,8 +1069,8 @@
 </div>
 
 <!-- Insights -->
-<div class="card" id="insightsCard">
-<h2>🌳 Patterns &amp; Progress</h2>
+<div class="card" id="insightsCard" data-app-view="reflect">
+<h2>📈 Patterns &amp; Progress</h2>
 <p class="micro-tip">These are clues, not grades. A few check-ins over time can help patterns take shape.</p>
 
 <div id="insightTaskProgress" class="insight-task-top">
@@ -976,7 +1102,7 @@
 </div>
 
 <!-- Daily Routine -->
-<div class="card startup-scroll-card daily-routine-card">
+<div class="card startup-scroll-card daily-routine-card" data-app-view="plan">
 <div class="daily-routine-header">
   <h2>🗓️ A Gentle Daily Rhythm</h2>
 </div>
@@ -994,34 +1120,51 @@
 </div>
 
 <!-- Minimum Viable Day -->
-<div class="card startup-scroll-card minimum-day-card">
+<div class="card startup-scroll-card minimum-day-card" data-app-view="today">
 <h2>🧭 Minimum Viable Day</h2>
-<p class="micro-tip">Choose your energy to get a practical, time-boxed plan built around your tasks. Change your energy or try another plan whenever you like.</p>
+<p class="micro-tip">Make a flexible plan around the energy you have. One small step is enough, and you can change plans any time.</p>
+<div class="minimum-day-energy-question">
+  <strong>What feels manageable today?</strong>
+  <span>Choose a starting point; this is not a commitment.</span>
+</div>
 <div class="minimum-day-energy" role="radiogroup" aria-label="Choose today's energy level">
   <label class="minimum-day-energy-option" data-energy-option="low">
     <input type="radio" name="minimumDayEnergy" value="low" onchange="selectMinimumDayEnergy(this.value)">
-    <span>Low</span>
+    <span class="minimum-day-option-content"><strong>Low</strong><small>Rest + basics</small></span>
   </label>
   <label class="minimum-day-energy-option" data-energy-option="some">
     <input type="radio" name="minimumDayEnergy" value="some" onchange="selectMinimumDayEnergy(this.value)">
-    <span>Some</span>
+    <span class="minimum-day-option-content"><strong>Some</strong><small>One manageable task</small></span>
   </label>
   <label class="minimum-day-energy-option" data-energy-option="more">
     <input type="radio" name="minimumDayEnergy" value="more" onchange="selectMinimumDayEnergy(this.value)">
-    <span>More</span>
+    <span class="minimum-day-option-content"><strong>More</strong><small>A focused block</small></span>
   </label>
 </div>
-<p id="minimumDayPlanSummary" class="minimum-day-summary" role="status" aria-live="polite">Pick the energy level that fits today to see a short, flexible plan.</p>
-<ol id="minimumDayPlanActions" class="startup-list minimum-day-actions"></ol>
-<button id="minimumDayTryAnotherBtn" type="button" class="minimum-day-try-another" onclick="cycleMinimumDayPlan()" hidden>Show another plan</button>
+<p id="minimumDayEmptyState" class="minimum-day-empty" role="status" aria-live="polite">Pick the option that feels closest. You can switch levels or leave the plan at any time.</p>
+<div id="minimumDayPlanContent" class="minimum-day-plan-content" hidden>
+  <div class="minimum-day-plan-heading">
+    <div>
+      <p class="minimum-day-plan-kicker">A FLEXIBLE PLAN</p>
+      <h3 id="minimumDayPlanTitle"></h3>
+    </div>
+    <span id="minimumDayPlanDuration" class="minimum-day-duration"></span>
+  </div>
+  <p id="minimumDayPlanSummary" class="minimum-day-summary" role="status" aria-live="polite"></p>
+  <ol id="minimumDayPlanActions" class="minimum-day-actions" aria-label="Suggested plan steps"></ol>
+  <p class="minimum-day-flexibility">These are suggestions, not deadlines. Pause or stop whenever you need.</p>
+  <button id="minimumDayTryAnotherBtn" type="button" class="minimum-day-try-another" onclick="cycleMinimumDayPlan()"><span aria-hidden="true">↻</span> Try another plan</button>
+</div>
 </div>
 
 <!-- Behavior Memory Graph -->
-<div class="card">
+<div class="card" data-app-view="reflect">
 <h2>🧬 Your Patterns</h2>
 <p class="micro-tip">A gentle look at recent check-ins—these are snapshots, not predictions.</p>
 <ul id="startupBehaviorMemory" class="startup-list"></ul>
 </div>
+</div>
+</main>
 
 <script>
   (() => {
@@ -1030,6 +1173,7 @@
     if (terms && legalTerms) legalTerms.innerHTML = terms.innerHTML;
   })();
 </script>
-<script src="../scripts/app.js?v=20261206-2"></script>
+<script src="../scripts/app.js?v=20270101-8"></script>
+<script src="../scripts/app-navigation.js?v=20270101-2"></script>
 </body>
 </html>

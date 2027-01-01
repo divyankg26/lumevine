@@ -360,6 +360,7 @@ async function runDailySystemReset(userId, options = {}) {
     if (!options.force && dailySystemResetKey === todayKey) return;
     const utcDayChanged = !!dailySystemResetKey && dailySystemResetKey !== todayKey;
     dailySystemResetKey = todayKey;
+    if (utcDayChanged) renderCrashRescuePlan();
     await Promise.allSettled([
       ensureDailyUsageCurrent(userId),
       ensureAiUsageCurrent(userId),
@@ -806,9 +807,11 @@ function hasWellnessScoreInputToday(todayKey = getTodayKey()) {
   const hasSleepToday = sleepDates.some((entry) => dateToKey(entry) === todayKey);
   const hasMoodToday = moodDates.some((entry) => dateToKey(entry) === todayKey);
   const hasGratitudeToday = gratitudeEntries.some((entry) => dateToKey(entry.time) === todayKey);
-  const hasTaskActivityToday = taskEntries.some((entry) => (
+  const localTodayKey = getLocalDateKey(new Date());
+  const hasTaskActivityToday = getTodayTaskEntries().some((entry) => (
     dateToKey(entry.time) === todayKey
     || dateToKey(entry.completedAt) === todayKey
+    || getTaskScheduledDateKey(entry) === localTodayKey
   ));
   return hasWaterToday
     || hasSleepToday
@@ -1597,6 +1600,9 @@ function focusDashboardCard(cardType) {
   const target = targets[cardType];
   const card = target?.closest(".card");
   if (!card) return;
+  if (card.hidden && card.dataset.appView) {
+    window.setDashboardView?.(card.dataset.appView, false);
+  }
   card.scrollIntoView({ behavior: "smooth", block: "center" });
   window.setTimeout(() => target?.focus(), 350);
 }
@@ -1812,7 +1818,11 @@ function getMinimumDayPlanTemplate(userId, dateKey, energy, preferredTemplateId 
 function renderMinimumDayPlan() {
   const summary = document.getElementById("minimumDayPlanSummary");
   const actionsList = document.getElementById("minimumDayPlanActions");
-  if (!summary || !actionsList) return;
+  const planContent = document.getElementById("minimumDayPlanContent");
+  const emptyState = document.getElementById("minimumDayEmptyState");
+  const planTitle = document.getElementById("minimumDayPlanTitle");
+  const planDuration = document.getElementById("minimumDayPlanDuration");
+  if (!summary || !actionsList || !planContent || !emptyState || !planTitle || !planDuration) return;
 
   const todayKey = getTodayKey();
   const selectedEnergy = minimumDayPlan.dateKey === todayKey ? minimumDayPlan.energy : "";
@@ -1830,7 +1840,8 @@ function renderMinimumDayPlan() {
 
   actionsList.replaceChildren();
   if (!selectedEnergy) {
-    summary.textContent = "Pick the amount of energy that feels right, or leave this untouched.";
+    planContent.hidden = true;
+    emptyState.hidden = false;
     return;
   }
 
@@ -1841,10 +1852,14 @@ function renderMinimumDayPlan() {
     minimumDayPlan.templateId
   );
   if (!template) return;
+  planContent.hidden = false;
+  emptyState.hidden = true;
   const pendingTasks = getTodayTaskEntries()
     .filter((entry) => !entry?.completed && String(entry?.text || "").trim())
     .map((entry) => String(entry.text).trim());
-  summary.textContent = `${template.title} · about ${template.duration}. Times are suggestions; take a break or stop whenever you want.`;
+  planTitle.textContent = template.title;
+  planDuration.textContent = `${template.duration} suggested`;
+  summary.textContent = "Start with any step that helps. The order and timing are flexible.";
   template.steps.forEach((step) => {
     const item = document.createElement("li");
     item.className = "minimum-day-step";
@@ -2110,8 +2125,9 @@ function getCrashRiskSnapshot() {
   }, "");
   const moodMeta = getMoodStateMeta(moodToday);
 
-  const totalTasks = taskEntries.length;
-  const doneTasks = taskEntries.filter((entry) => !!entry.completed).length;
+  const availableTasks = getTaskEntriesAvailableToday();
+  const totalTasks = availableTasks.length;
+  const doneTasks = availableTasks.filter((entry) => !!entry.completed).length;
   const pendingTasks = Math.max(0, totalTasks - doneTasks);
   const pendingRatio = totalTasks ? Math.max(0, pendingTasks / totalTasks) : 0;
   const gratitudeToday = gratitudeEntries.some((entry) => dateToKey(entry.time) === todayKey);
@@ -2245,7 +2261,7 @@ function renderProgressMilestones() {
   if (!progressMilestones) return;
 
   const currentScore = calculateWellnessScoreValue();
-  const completedTasks = taskEntries.filter((entry) => !!entry.completed).length;
+  const completedTasks = getTaskEntriesAvailableToday().filter((entry) => !!entry.completed).length;
   const moodStreak = calcStreak(moodDates);
   const waterStreak = calcStreak(waterDates);
   const gratitudeStreak = calcStreak(gratitudeEntries.map((entry) => entry.time));
@@ -2322,6 +2338,7 @@ async function runCrashRescueFlow(options = {}) {
       completed: false
     };
     rescueEvents.push(activeCrashRescue);
+    scheduleActiveCrashRescueExpiry();
     renderCrashRescuePlan();
 
     wellnessActionBoost = Math.min(20, (Number(wellnessActionBoost) || 0) + 2);
@@ -2352,11 +2369,11 @@ function updateInsights() {
   const gratitudeStreak = calcStreak(gratitudeEntries.map((entry) => entry.time));
   const challengeStreak = calcDailyChallengeStreak();
 
-  const totalTasks = taskEntries.length;
-  const doneTasks = taskEntries.filter((entry) => !!entry.completed).length;
+  const availableTasks = getTaskEntriesAvailableToday();
+  const totalTasks = availableTasks.length;
+  const doneTasks = availableTasks.filter((entry) => !!entry.completed).length;
   const taskCompletion = totalTasks ? Math.round((doneTasks / totalTasks) * 100) : 0;
-  const todayKey = getTodayKey();
-  const todayTasks = taskEntries.filter((entry) => dateToKey(entry.time) === todayKey);
+  const todayTasks = getTodayTaskEntries();
   const doneTodayTasks = todayTasks.filter((entry) => !!entry.completed).length;
   const todayTaskCompletion = todayTasks.length
     ? Math.round((doneTodayTasks / todayTasks.length) * 100)
@@ -2829,7 +2846,7 @@ async function saveDailyRoutineStartTime(timeText) {
 }
 
 function hasRoutineHistoryData() {
-  return taskEntries.length > 0
+  return getTaskEntriesAvailableToday().length > 0
     || moodDates.length > 0
     || sleepDates.length > 0;
 }
@@ -3676,6 +3693,7 @@ function renderStartupBehaviorMemory() {
 
   const tasksDoneByDay = new Map();
   taskEntries.forEach((entry) => {
+    if (isTaskScheduledForFutureDate(entry)) return;
     if (!entry?.completed) return;
     const key = dateToKey(entry.completedAt || entry.time);
     if (!key || !dayKeys.includes(key)) return;

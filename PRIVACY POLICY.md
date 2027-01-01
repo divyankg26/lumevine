@@ -68,4 +68,4 @@ We may update this Privacy Policy as the app changes. The effective date above w
 ## 12. Contact
 Questions or privacy requests can be sent to support.lumevine@gmail.com.
 
-©️2026 Lumevine
+©️2027 Lumevine

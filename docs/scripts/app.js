@@ -202,7 +202,8 @@ const FIRESTORE_SCHEMAS = {
       time: 'timestamp',
       scheduledStartAtMs: 'number',
       scheduledEndAtMs: 'number',
-      scheduleLabel: 'string'
+      scheduleLabel: 'string',
+      scheduledDateKey: 'string'
     }
   },
   reminders: {
@@ -210,7 +211,11 @@ const FIRESTORE_SCHEMAS = {
       text: 'string',
       minutes: 'number',
       targetAtMs: 'number',
-      createdAt: 'timestamp'
+      createdAt: 'timestamp',
+      scheduledForAtMs: 'number',
+      allowDuringQuietHours: 'boolean',
+      quietHoursDeferred: 'boolean',
+      quietHoursSnoozeDeferred: 'boolean'
     }
   },
   gratitudeLogs: {
@@ -1016,12 +1021,25 @@ const googleIdentityError = document.getElementById("googleIdentityError");
 const googleAuthButton = document.getElementById("googleAuthButton");
 const resetPasswordButton = document.getElementById("resetPasswordButton");
 const resendVerificationButton = document.getElementById("resendVerificationButton");
+const emailVerificationGate = document.getElementById("emailVerificationGate");
+const emailVerificationGateStatus = document.getElementById("emailVerificationGateStatus");
+const emailVerificationSendButton = document.getElementById("emailVerificationSendButton");
+const emailVerificationCheckButton = document.getElementById("emailVerificationCheckButton");
+const emailVerificationResultModal = document.getElementById("emailVerificationResultModal");
+const emailVerificationResultIcon = document.getElementById("emailVerificationResultIcon");
+const emailVerificationResultEyebrow = document.getElementById("emailVerificationResultEyebrow");
+const emailVerificationResultTitle = document.getElementById("emailVerificationResultTitle");
+const emailVerificationResultMessage = document.getElementById("emailVerificationResultMessage");
+const emailVerificationResultAction = document.getElementById("emailVerificationResultAction");
 const splash = document.getElementById("splash");
 const signInModal = document.getElementById("signInModal");
 const dashboard = document.querySelector(".dashboard");
 const accountBtn = document.getElementById("accountBtn");
 const accountOverlay = document.getElementById("accountOverlay");
 const accountPanel = document.getElementById("accountPanel");
+const ACCOUNT_SHORTCUT_COLLAPSE_DELAY_MS = 600;
+let accountShortcutsCollapseTimeoutId = null;
+let keyboardShortcutsExpanded = false;
 const accountTabButtons = Array.from(document.querySelectorAll(".account-tab-btn"));
 const accountTabPanels = Array.from(document.querySelectorAll(".account-tab-panel"));
 const friendsTabBtn = accountTabButtons.find((buttonEl) => String(buttonEl?.dataset?.accountTab || "").trim().toLowerCase() === "friends") || null;
@@ -1319,7 +1337,6 @@ const accountDisplayName = document.getElementById("accountDisplayName");
 const accountDisplayNameError = document.getElementById("accountDisplayNameError");
 const editDisplayNameBtn = document.getElementById("editDisplayNameBtn");
 const accountEmail = document.getElementById("accountEmail");
-const accountVerifyStatus = document.getElementById("accountVerifyStatus");
 const accountResetPasswordStatus = document.getElementById("accountResetPasswordStatus");
 const accountUid = document.getElementById("accountUid");
 const clearDataBtn = document.getElementById("clearDataBtn");
@@ -1389,10 +1406,6 @@ const sleepResult = document.getElementById("sleepResult");
 const bedtimeReminderModal = document.getElementById("bedtimeReminderModal");
 const bedtimeReminderPreview = document.getElementById("bedtimeReminderPreview");
 const wellnessMusicFrame = document.getElementById("wellnessMusicFrame");
-const futureTask = document.getElementById("futureTask");
-const timeMirror = document.getElementById("timeMirror");
-const timeMirrorClearBtn = document.getElementById("timeMirrorClearBtn");
-const timeMirrorCheckBtn = document.getElementById("timeMirrorCheckBtn");
 const quoteDisplay = document.getElementById("quoteDisplay");
 const gratitudeInput = document.getElementById("gratitudeInput");
 const gratitudeSaveBtn = document.getElementById("gratitudeSaveBtn");
@@ -1408,8 +1421,6 @@ const dailyChallengeFriendInsight = document.getElementById("dailyChallengeFrien
 const wellnessScoreEl = document.getElementById("wellnessScore");
 const wellnessStatusEl = document.getElementById("wellnessStatus");
 const wellnessScoreInfoModal = document.getElementById("wellnessScoreInfoModal");
-const wellnessScoreCelebrationModal = document.getElementById("wellnessScoreCelebrationModal");
-const wellnessCelebrationCloseBtn = document.getElementById("wellnessCelebrationCloseBtn");
 const wellnessInfoCategory = document.getElementById("wellnessInfoCategory");
 const wellnessInfoScore = document.getElementById("wellnessInfoScore");
 const wellnessInfoStatus = document.getElementById("wellnessInfoStatus");
@@ -1684,6 +1695,47 @@ function appPrompt(message, defaultValue = "", options = {}) {
   return showAppDialog(message, { ...options, type: "prompt", defaultValue });
 }
 
+let popupScrollLockActive = false;
+let popupScrollLockScrollY = 0;
+let popupScrollLockSyncQueued = false;
+const popupScrollLockSelector = '[id$="Modal"], [id$="modal"], [aria-modal="true"], #emailVerificationGate, #accountOverlay, #clearDataLock';
+
+function syncPopupScrollLock() {
+  const shouldLock = Array.from(document.querySelectorAll(popupScrollLockSelector))
+    .some((popup) => popup.getClientRects().length > 0
+      && getComputedStyle(popup).visibility !== "hidden");
+  if (shouldLock === popupScrollLockActive || !document.body) return;
+  popupScrollLockActive = shouldLock;
+  if (shouldLock) {
+    popupScrollLockScrollY = window.scrollY;
+    document.body.style.setProperty("--app-popup-scroll-lock-top", `-${popupScrollLockScrollY}px`);
+    document.documentElement.classList.add("popup-scroll-locked");
+    document.body.classList.add("popup-scroll-locked");
+    return;
+  }
+  document.documentElement.classList.remove("popup-scroll-locked");
+  document.body.classList.remove("popup-scroll-locked");
+  document.body.style.removeProperty("--app-popup-scroll-lock-top");
+  window.scrollTo(0, popupScrollLockScrollY);
+}
+
+function schedulePopupScrollLockSync() {
+  if (popupScrollLockSyncQueued) return;
+  popupScrollLockSyncQueued = true;
+  queueMicrotask(() => {
+    popupScrollLockSyncQueued = false;
+    syncPopupScrollLock();
+  });
+}
+
+new MutationObserver(schedulePopupScrollLockSync).observe(document.documentElement, {
+  subtree: true,
+  childList: true,
+  attributes: true,
+  attributeFilter: ["class", "style", "hidden", "aria-hidden"]
+});
+schedulePopupScrollLockSync();
+
 appDialogConfirmBtn?.addEventListener("click", () => closeAppDialog(true));
 appDialogCancelBtn?.addEventListener("click", () => closeAppDialog(false));
 appDialogModal?.addEventListener("keydown", appDialogKeydown);
@@ -1896,6 +1948,10 @@ function toggleAccountPanel() {
     return;
   }
 
+  if (accountShortcutsCollapseTimeoutId) {
+    clearTimeout(accountShortcutsCollapseTimeoutId);
+    accountShortcutsCollapseTimeoutId = null;
+  }
   accountPanel.style.display = "block";
   accountOverlay.style.display = "block";
   ensureAppBackGuardState("account-panel", true);
@@ -1911,7 +1967,15 @@ function toggleAccountPanel() {
 
 function closeAccountPanel() {
   if (!accountPanel || !accountOverlay) return;
-  if (accountPanel.style.display === "block") discardReminderQuietHoursDraft();
+  if (accountPanel.style.display === "block") {
+    discardReminderQuietHoursDraft();
+    if (accountShortcutsCollapseTimeoutId) clearTimeout(accountShortcutsCollapseTimeoutId);
+    accountShortcutsCollapseTimeoutId = setTimeout(() => {
+      accountShortcutsCollapseTimeoutId = null;
+      keyboardShortcutsExpanded = false;
+      renderKeyboardShortcutsBox();
+    }, ACCOUNT_SHORTCUT_COLLAPSE_DELAY_MS);
+  }
   accountPanel.style.display = "none";
   accountOverlay.style.display = "none";
   accountPanel.scrollTop = 0;
@@ -1978,7 +2042,6 @@ function updateAccountPanel(user) {
     if (accountDisplayName) accountDisplayName.innerText = "-";
     setAccountDisplayNameError("");
     if (accountEmail) accountEmail.innerText = "-";
-    if (accountVerifyStatus) accountVerifyStatus.innerText = "-";
     if (accountUid) accountUid.innerText = "-";
     if (clearDataBtn) {
       clearDataBtn.disabled = true;
@@ -2011,8 +2074,6 @@ function updateAccountPanel(user) {
       || fallbackName;
   }
   if (accountEmail) accountEmail.innerText = user.email || "Not available";
-  const isVerifiedForDisplay = !!user.emailVerified || isGoogleAccount;
-  if (accountVerifyStatus) accountVerifyStatus.innerText = isVerifiedForDisplay ? "Verified ✅" : "Not verified ⚠️";
   if (accountUid) accountUid.innerText = user.uid || "Not available";
   updateAccountPasswordResetCooldownTicker();
   setAccountDisplayNameError("");
@@ -2298,14 +2359,6 @@ if (addFriendEmailInput) {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     event.preventDefault();
     void submitAddFriendRequest();
-  });
-}
-
-if (futureTask) {
-  futureTask.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
-    event.preventDefault();
-    void timeTraveller();
   });
 }
 
@@ -2789,8 +2842,6 @@ async function clearAllAccountData() {
     renderFriendMetricCardInsights();
     waterProgress.innerText = "";
     sleepResult.innerText = "";
-    if (timeMirror) timeMirror.innerHTML = "";
-    setTimeMirrorClearButtonState(false);
     bedtimeSettings = { timeText: "", enabled: false };
     bedtimeReminderLastTriggeredKey = "";
     bedtimeInputTouchedSinceSync = false;
@@ -2926,16 +2977,11 @@ try {
             hideSplash();
             return;
           }
-          const verificationError = document.getElementById("signInError");
-          if (verificationError) {
-            verificationError.style.display = "block";
-            verificationError.style.color = "#ff6b6b";
-            verificationError.innerText = "Please verify your email before signing in.";
+          if (!user.emailVerified && !isGoogleProviderUser(user)) {
+            openEmailVerificationGate(user);
+            hideSplash();
+            return;
           }
-          await signOut(auth);
-          hideDashboardLoadingShell();
-          hideSplash();
-          return;
         }
 
         if (lastAuthenticatedUserId && lastAuthenticatedUserId !== user.uid) {
@@ -2978,6 +3024,10 @@ try {
         }
         hideSplash();
       } else {
+        if (emailVerificationGate) emailVerificationGate.style.display = "none";
+        if (emailVerificationResultModal) emailVerificationResultModal.style.display = "none";
+        emailVerificationGateUserId = "";
+        verificationEmailSentForGate = false;
         hideDashboardLoadingShell();
         hideSplash();
         authenticatedSessionInitializationUserId = "";
@@ -3054,8 +3104,6 @@ try {
         clearAllReminderTimers();
         waterProgress.innerText = "";
         sleepResult.innerText = "";
-        if (timeMirror) timeMirror.innerHTML = "";
-        setTimeMirrorClearButtonState(false);
         if (bedtimeTimeInput) bedtimeTimeInput.value = "";
         setBedtimeInputError("");
         setWellnessScorePendingDisplay();
@@ -3961,6 +4009,10 @@ function hideDashboardLoadingShell() {
 function recoverAuthenticatedShell(user) {
   const activeUserId = String(user?.uid || '').trim();
   if (!activeUserId || auth.currentUser?.uid !== activeUserId) return;
+  if (!isGoogleProviderUser(user) && !user.emailVerified) {
+    openEmailVerificationGate(user);
+    return;
+  }
   if (signInModal) signInModal.style.display = 'none';
   showDashboardLoadingShell();
   if (accountBtn) accountBtn.style.display = 'block';
@@ -3976,7 +4028,9 @@ function recoverIfAuthenticatedShellIsStuck(reason, error) {
     || dashboard?.classList?.contains('preload-shell');
   const intentionalGateOpen = tosModal?.style?.display === 'flex'
     || themeSetupModal?.style?.display === 'flex'
-    || googleIdentityModal?.style?.display === 'flex';
+    || googleIdentityModal?.style?.display === 'flex'
+    || emailVerificationGate?.style?.display === 'grid'
+    || emailVerificationResultModal?.style?.display === 'grid';
   if (!user?.uid || !dashboardIsPreloading || intentionalGateOpen) return;
   structuredLog('error', reason, error?.message || String(error || 'Startup failure'), { userId: user.uid });
   recoverAuthenticatedShell(user);
@@ -4016,7 +4070,7 @@ async function initializeAuthenticatedSessionCore(user) {
   if (!sessionUserId) return;
   if (!isGoogleProviderUser(user) && !user.emailVerified) {
     structuredLog("warn", "auth.session_unverified", "Blocked unverified email session", { userId: sessionUserId });
-    await signOut(auth);
+    openEmailVerificationGate(user);
     return;
   }
   startFirestoreConnectivityMonitor(sessionUserId);
@@ -4416,7 +4470,6 @@ if (googleIdentityPasswordInput) {
 
 let verificationCooldownTimer = null;
 let verificationCooldownRemaining = 0;
-const VERIFICATION_AUTO_RESEND_WINDOW_MS = 10 * 60 * 1000;
 const AUTH_BACKOFF_FAIL_THRESHOLD = 3;
 const AUTH_SIGNIN_BACKOFF_FAIL_THRESHOLD = 7;
 const AUTH_BACKOFF_BASE_MS = 15 * 1000;
@@ -4449,7 +4502,7 @@ const CARD_SHORTCUTS = [
   { cardIndex: 6, keys: ["h", "y"], label: "Hydration" },
   { cardIndex: 7, keys: ["g", "p"], label: "Grocery Planning" },
   { cardIndex: 8, keys: ["m", "u"], label: "Music for a Moment" },
-  { cardIndex: 9, keys: ["f", "r"], label: "Future Self Reflection" },
+  { cardIndex: 9, keys: ["f", "s"], label: "Focus Sprint" },
   { cardIndex: 10, keys: ["w", "c"], label: "Words to Carry With You" },
   { cardIndex: 11, keys: ["g", "j"], label: "Gratitude Journal" },
   { cardIndex: 12, keys: ["s", "d"], label: "A Small Daily Invitation" },
@@ -4599,9 +4652,15 @@ let authenticatedShellReadyAtMs = 0;
 setInterval(() => {
   const user = auth.currentUser;
   if (!user?.uid || !authenticatedShellReadyAtMs || lastAuthenticatedUserId !== user.uid) return;
+  if (!isGoogleProviderUser(user) && !user.emailVerified) {
+    openEmailVerificationGate(user);
+    return;
+  }
   const intentionalGateOpen = tosModal?.style?.display === 'flex'
     || themeSetupModal?.style?.display === 'flex'
-    || googleIdentityModal?.style?.display === 'flex';
+    || googleIdentityModal?.style?.display === 'flex'
+    || emailVerificationGate?.style?.display === 'grid'
+    || emailVerificationResultModal?.style?.display === 'grid';
   if (intentionalGateOpen) return;
   const shellMissing = dashboard?.style?.display === 'none'
     || accountBtn?.style?.display === 'none';
@@ -4693,8 +4752,6 @@ function getShortcutOverviewText() {
     .join("");
 }
 
-let keyboardShortcutsExpanded = false;
-
 function toggleKeyboardShortcutsVisibility() {
   keyboardShortcutsExpanded = !keyboardShortcutsExpanded;
   renderKeyboardShortcutsBox();
@@ -4749,12 +4806,6 @@ function markVerificationSentNow(email) {
   try {
     localStorage.setItem(getVerificationSentStorageKey(email), String(Date.now()));
   } catch (_) {}
-}
-
-function canAutoResendVerification(email) {
-  const lastSentMs = getVerificationLastSentMs(email);
-  if (!lastSentMs) return true;
-  return (Date.now() - lastSentMs) >= VERIFICATION_AUTO_RESEND_WINDOW_MS;
 }
 
 function getAuthBackoffStorageKey(scope, identifier) {
@@ -4893,17 +4944,41 @@ function registerAuthBackoffFailure(scope, identifier) {
   };
 }
 
-function setResendVerificationButtonState() {
-  if (!resendVerificationButton) return;
-  resendVerificationButton.style.display = authMode === "signin" ? "block" : "none";
-  if (authMode !== "signin") return;
+let verificationEmailSentForGate = false;
+let verificationEmailSending = false;
+let verificationStatusChecking = false;
+let emailVerificationGateUserId = "";
+let emailVerificationResultActionKind = "";
+
+function setEmailVerificationGateButtonState() {
+  if (!emailVerificationSendButton) return;
   if (verificationCooldownRemaining > 0) {
-    resendVerificationButton.disabled = true;
-    resendVerificationButton.innerText = `Resend Verification (${verificationCooldownRemaining}s)`;
+    emailVerificationSendButton.disabled = true;
+    emailVerificationSendButton.innerText = `Resend Verification Email (${verificationCooldownRemaining}s)`;
     return;
   }
-  resendVerificationButton.disabled = false;
-  resendVerificationButton.innerText = "Resend Verification Email";
+  emailVerificationSendButton.disabled = verificationEmailSending;
+  emailVerificationSendButton.innerText = verificationEmailSending
+    ? "Sending Verification Email…"
+    : verificationEmailSentForGate
+      ? "Resend Verification Email"
+      : "Send Verification Email";
+}
+
+function setResendVerificationButtonState() {
+  if (resendVerificationButton) {
+    resendVerificationButton.style.display = authMode === "signin" ? "block" : "none";
+    if (authMode === "signin") {
+      if (verificationCooldownRemaining > 0) {
+        resendVerificationButton.disabled = true;
+        resendVerificationButton.innerText = `Resend Verification (${verificationCooldownRemaining}s)`;
+      } else {
+        resendVerificationButton.disabled = false;
+        resendVerificationButton.innerText = "Resend Verification Email";
+      }
+    }
+  }
+  setEmailVerificationGateButtonState();
 }
 
 function startVerificationCooldown(seconds = 110) {
@@ -4920,6 +4995,197 @@ function startVerificationCooldown(seconds = 110) {
       verificationCooldownTimer = null;
     }
   }, 1000);
+}
+
+function setEmailVerificationGateMessage(message = "", state = "info") {
+  if (!emailVerificationGateStatus) return;
+  emailVerificationGateStatus.innerText = String(message || "").trim();
+  emailVerificationGateStatus.dataset.state = state;
+  emailVerificationGateStatus.hidden = !message;
+}
+
+function showEmailVerificationResult(kind) {
+  if (!emailVerificationResultModal) return;
+  const resultContent = {
+    verified: {
+      eyebrow: "VERIFICATION COMPLETE",
+      title: "Email verified",
+      message: "Thanks for confirming your email. Continue to start loading your dashboard.",
+      action: "Continue to Lumevine",
+      actionKind: "continue"
+    },
+    pending: {
+      eyebrow: "CHECK COMPLETE",
+      title: "Email not verified yet",
+      message: "We haven’t received confirmation yet. Check your inbox, Spam, or Promotions, then return here and check again. Your dashboard remains locked.",
+      action: "Back to verification",
+      actionKind: "return"
+    },
+    checkError: {
+      eyebrow: "CHECK NOT COMPLETE",
+      title: "Could not check verification",
+      message: "We couldn’t reach the verification service. Your dashboard remains locked; check your connection and try again.",
+      action: "Back to verification",
+      actionKind: "return"
+    },
+    sendError: {
+      eyebrow: "EMAIL NOT SENT",
+      title: "Could not send verification email",
+      message: "We couldn’t send the message right now. Your dashboard remains locked; return to verification and try again shortly.",
+      action: "Back to verification",
+      actionKind: "return"
+    },
+    setupError: {
+      eyebrow: "ACCOUNT SETUP",
+      title: "Could not finish setup",
+      message: "Your email is verified, but we couldn’t finish setting up your account. Sign out and sign in again, or contact support if this continues.",
+      action: "Back to verification",
+      actionKind: "return"
+    }
+  };
+  const result = resultContent[kind] || resultContent.checkError;
+  if (emailVerificationResultIcon) {
+    const verified = kind === "verified";
+    emailVerificationResultIcon.innerText = verified ? "✓" : "i";
+    emailVerificationResultIcon.dataset.state = verified ? "verified" : "info";
+  }
+  if (emailVerificationResultEyebrow) emailVerificationResultEyebrow.innerText = result.eyebrow;
+  if (emailVerificationResultTitle) emailVerificationResultTitle.innerText = result.title;
+  if (emailVerificationResultMessage) emailVerificationResultMessage.innerText = result.message;
+  if (emailVerificationResultAction) emailVerificationResultAction.innerText = result.action;
+  emailVerificationResultActionKind = result.actionKind;
+  emailVerificationResultModal.style.display = "grid";
+  ensureAppBackGuardState("email-verification-result", true);
+}
+
+function openEmailVerificationGate(user = auth.currentUser) {
+  const activeUser = user || auth.currentUser;
+  const userId = String(activeUser?.uid || "").trim();
+  if (!userId || !emailVerificationGate) return false;
+
+  if (emailVerificationGateUserId !== userId) {
+    verificationEmailSending = false;
+    verificationStatusChecking = false;
+  }
+  emailVerificationGateUserId = userId;
+  const email = String(activeUser.email || "").trim().toLowerCase();
+  const lastSentMs = getVerificationLastSentMs(email);
+  verificationEmailSentForGate = lastSentMs > 0;
+  const remainingSeconds = lastSentMs
+    ? Math.max(0, Math.ceil((lastSentMs + (110 * 1000) - Date.now()) / 1000))
+    : 0;
+  startVerificationCooldown(remainingSeconds);
+
+  if (signInModal) signInModal.style.display = "none";
+  if (dashboard) dashboard.style.display = "none";
+  hideDashboardLoadingShell();
+  if (accountBtn) accountBtn.style.display = "none";
+  if (emailVerificationResultModal) emailVerificationResultModal.style.display = "none";
+  setEmailVerificationGateMessage("");
+  setResendVerificationButtonState();
+  emailVerificationGate.style.display = "grid";
+  ensureAppBackGuardState("email-verification", true);
+  return true;
+}
+
+async function sendVerificationEmailFromGate() {
+  const user = auth.currentUser;
+  if (!user?.uid || user.uid !== emailVerificationGateUserId || verificationEmailSending) return;
+  if (verificationCooldownRemaining > 0) return;
+
+  verificationEmailSending = true;
+  setEmailVerificationGateMessage("");
+  setEmailVerificationGateButtonState();
+  try {
+    const result = await sendVerificationEmailReliable(user);
+    if (!result.ok) throw result.error;
+    const email = String(user.email || "").trim().toLowerCase();
+    markVerificationSentNow(email);
+    verificationEmailSentForGate = true;
+    startVerificationCooldown(110);
+    setEmailVerificationGateMessage(
+      `Verification email sent to ${email}. Check your Inbox, Spam, or Promotions, then select “Check Verification Status” after you verify.`,
+      "success"
+    );
+  } catch (error) {
+    structuredLog("warn", "auth.verification.send_failed", error?.message || String(error), { userId: user.uid });
+    showEmailVerificationResult("sendError");
+  } finally {
+    verificationEmailSending = false;
+    setEmailVerificationGateButtonState();
+  }
+}
+
+async function checkEmailVerificationStatus() {
+  const user = auth.currentUser;
+  if (!user?.uid || user.uid !== emailVerificationGateUserId || verificationStatusChecking) return;
+
+  verificationStatusChecking = true;
+  if (emailVerificationCheckButton) {
+    emailVerificationCheckButton.disabled = true;
+    emailVerificationCheckButton.innerText = "Checking…";
+  }
+  setEmailVerificationGateMessage("");
+  try {
+    await user.reload();
+    if (auth.currentUser?.uid !== emailVerificationGateUserId) return;
+    if (!user.emailVerified && !isGoogleProviderUser(user)) {
+      showEmailVerificationResult("pending");
+      return;
+    }
+    if (!isGoogleProviderUser(user) && readPendingEmailSignup(user.email)) {
+      try {
+        await finalizePendingEmailSignupProfile(user);
+      } catch (error) {
+        structuredLog("error", "auth.pending_signup.finalize", error?.message || String(error), { userId: user.uid });
+        showEmailVerificationResult("setupError");
+        return;
+      }
+    }
+    if (emailVerificationGate) emailVerificationGate.style.display = "none";
+    showEmailVerificationResult("verified");
+  } catch (error) {
+    structuredLog("warn", "auth.verification.check_failed", error?.message || String(error), { userId: user.uid });
+    showEmailVerificationResult("checkError");
+  } finally {
+    verificationStatusChecking = false;
+    if (emailVerificationCheckButton) {
+      emailVerificationCheckButton.disabled = false;
+      emailVerificationCheckButton.innerText = "Check Verification Status";
+    }
+  }
+}
+
+async function handleEmailVerificationResultAction() {
+  const action = emailVerificationResultActionKind;
+  if (emailVerificationResultModal) emailVerificationResultModal.style.display = "none";
+  emailVerificationResultActionKind = "";
+  if (action !== "continue") return;
+
+  const user = auth.currentUser;
+  if (!user?.uid || (!user.emailVerified && !isGoogleProviderUser(user))) {
+    openEmailVerificationGate(user);
+    showEmailVerificationResult("pending");
+    return;
+  }
+  if (emailVerificationGate) emailVerificationGate.style.display = "none";
+  if (signInModal) signInModal.style.display = "none";
+  showDashboardLoadingShell();
+  try {
+    await initializeAuthenticatedSession(user);
+  } catch (error) {
+    structuredLog("error", "auth.session_init", error?.message || String(error), { userId: user.uid });
+    recoverAuthenticatedShell(user);
+  }
+  hideSplash();
+}
+
+async function signOutFromEmailVerificationGate() {
+  if (emailVerificationGate) emailVerificationGate.style.display = "none";
+  await signOutUser();
+  if (auth.currentUser?.uid && !auth.currentUser.emailVerified && !isGoogleProviderUser(auth.currentUser)) {
+    openEmailVerificationGate(auth.currentUser);
+  }
 }
 
 function getAuthActionUrl() {
@@ -5107,6 +5373,10 @@ function activateCardShortcut(definition) {
   const cards = dashboard.querySelectorAll(".card");
   const card = cards[Number(definition.cardIndex)];
   if (!card) return;
+
+  if (card.hidden && card.dataset.appView) {
+    window.setDashboardView?.(card.dataset.appView, false);
+  }
 
   if (accountPanel && accountPanel.style.display === "block") {
     closeAccountPanel();
@@ -5770,21 +6040,9 @@ async function handleAuth() {
       const skipEmailVerificationGate = isGoogleProviderUser(credential.user);
 
       if (!credential.user.emailVerified && !skipEmailVerificationGate) {
-        let verifyResult = { ok: true, skipped: true };
-        if (canAutoResendVerification(email)) {
-          verifyResult = await sendVerificationEmailReliable(credential.user);
-          if (verifyResult.ok) markVerificationSentNow(email);
-        }
-        await signOut(auth);
         clearPendingRequestLoginAlertFlag();
-        error.style.display = "block";
-        error.style.color = "#ff6b6b";
-        error.innerText = verifyResult.ok
-          ? (verifyResult.skipped
-            ? "Please verify your email before signing in. A verification email was recently sent — check Inbox/Spam/Promotions."
-            : "Please verify your email before signing in. Verification email sent.")
-          : `Please verify your email before signing in. Could not send verification email: ${verifyResult.error?.message || "try again later."}`;
-        if (verifyResult.ok) startVerificationCooldown(110);
+        openEmailVerificationGate(credential.user);
+        hideSplash();
         return;
       }
       if (credential.user.emailVerified && !skipEmailVerificationGate) {
@@ -9920,6 +10178,9 @@ const habitQuests=[];
 const burnoutRecoveryPlan=[];
 let burnoutPlanActive=false;
 const burnoutRecoveryCompletedSteps=new Set();
+const WELLNESS_ACTION_STATE_TTL_MS = 2 * 60 * 60 * 1000;
+let activeCrashRescueExpiryTimeoutId = null;
+let burnoutPlanExpiryTimeoutId = null;
 
 const CRASH_RESCUE_PROTOCOLS = [
   {
@@ -11711,7 +11972,9 @@ function getInsightSeries(metricType) {
   if (metricType === "tasks") {
     const values = days.map((day) => {
       const dayKey = dateToKey(day);
-      const dayTasks = taskEntries.filter((entry) => dateToKey(entry.time) === dayKey);
+      const dayTasks = taskEntries.filter((entry) => (
+        !isTaskScheduledForFutureDate(entry) && getTaskDateKey(entry) === dayKey
+      ));
       if (!dayTasks.length) return 0;
       const completedCount = dayTasks.filter((entry) => !!entry.completed).length;
       return Math.round((completedCount / dayTasks.length) * 100);
@@ -11995,12 +12258,12 @@ function computeWeekMetrics(startDate, endDate) {
     waterByDay.set(dayKey, Number(entry) || 0);
   });
 
-  const tasksInPeriod = taskEntries.filter((entry) => {
-    const taskDate = toDateSafe(entry.time);
-    return isInRange(taskDate, startDate, endDate);
-  });
+  const tasksInPeriod = taskEntries.filter((entry) => (
+    !isTaskScheduledForFutureDate(entry)
+    && isInRange(getTaskAnalyticsDate(entry), startDate, endDate)
+  ));
   const completedInPeriod = tasksInPeriod.filter((entry) => !!entry.completed).length;
-  const taskDayKeys = new Set(tasksInPeriod.map((entry) => dateToKey(entry.time)).filter(Boolean));
+  const taskDayKeys = new Set(tasksInPeriod.map((entry) => getTaskDateKey(entry)).filter(Boolean));
 
   const rescuesInPeriod = rescueEvents.filter((entry) => isInRange(entry.time, startDate, endDate)).length;
   const rescueDayKeys = new Set(rescueEvents
@@ -12078,10 +12341,11 @@ function renderWeeklyGoalScorecard(currentStart, currentEnd) {
 
   const tasksDoneByDay = new Map();
   taskEntries.forEach((entry) => {
-    const taskDate = toDateSafe(entry.time);
+    if (isTaskScheduledForFutureDate(entry)) return;
+    const taskDate = getTaskAnalyticsDate(entry);
     if (!isInRange(taskDate, currentStart, currentEnd)) return;
     if (!entry.completed) return;
-    const dayKey = dateToKey(taskDate);
+    const dayKey = getTaskDateKey(entry);
     if (!dayKey) return;
     tasksDoneByDay.set(dayKey, (tasksDoneByDay.get(dayKey) || 0) + 1);
   });
@@ -12326,6 +12590,10 @@ async function loadWeeklyTargets(userId) {
 }
 
 function renderCrashRescuePlan() {
+  if (activeCrashRescue && dateToKey(activeCrashRescue.time) !== getTodayKey()) {
+    activeCrashRescue = null;
+    clearActiveCrashRescueExpiry();
+  }
   if (!crashRescuePlan) return;
   crashRescuePlan.innerHTML = "";
   const hasActiveRescue = !!(activeCrashRescue && !activeCrashRescue.completed);
@@ -12363,6 +12631,44 @@ function renderCrashRescuePlan() {
   });
 }
 
+function clearActiveCrashRescueExpiry() {
+  if (activeCrashRescueExpiryTimeoutId !== null) {
+    clearTimeout(activeCrashRescueExpiryTimeoutId);
+    activeCrashRescueExpiryTimeoutId = null;
+  }
+}
+
+function scheduleActiveCrashRescueExpiry() {
+  clearActiveCrashRescueExpiry();
+  if (!activeCrashRescue || activeCrashRescue.completed) return;
+  const rescueId = activeCrashRescue.id;
+  activeCrashRescueExpiryTimeoutId = setTimeout(() => {
+    activeCrashRescueExpiryTimeoutId = null;
+    if (activeCrashRescue?.id !== rescueId) return;
+    if (dateToKey(activeCrashRescue.time) !== getTodayKey()) activeCrashRescue = null;
+    renderCrashRescuePlan();
+    if (activeCrashRescue?.id === rescueId) scheduleActiveCrashRescueExpiry();
+  }, getMillisecondsUntilNextMidnight());
+}
+
+function clearBurnoutPlanExpiry() {
+  if (burnoutPlanExpiryTimeoutId !== null) {
+    clearTimeout(burnoutPlanExpiryTimeoutId);
+    burnoutPlanExpiryTimeoutId = null;
+  }
+}
+
+function scheduleBurnoutPlanExpiry() {
+  clearBurnoutPlanExpiry();
+  burnoutPlanExpiryTimeoutId = setTimeout(() => {
+    burnoutPlanExpiryTimeoutId = null;
+    if (!burnoutPlanActive) return;
+    burnoutPlanActive = false;
+    burnoutRecoveryCompletedSteps.clear();
+    updateBurnoutRadarUI();
+  }, WELLNESS_ACTION_STATE_TTL_MS);
+}
+
 async function toggleCrashRescueStep(stepIndex) {
   const user = auth.currentUser;
   const rescue = activeCrashRescue;
@@ -12384,6 +12690,7 @@ async function toggleCrashRescueStep(stepIndex) {
     rescue.updating = false;
     renderCrashRescuePlan();
     if (rescue.completed) {
+      clearActiveCrashRescueExpiry();
       activeCrashRescue = null;
       renderCrashRescuePlan();
       showToast("All done. Your reset checklist is clear.");
@@ -12400,6 +12707,7 @@ async function toggleCrashRescueStep(stepIndex) {
 async function loadRescueEvents(userId) {
   rescueEvents.length = 0;
   activeCrashRescue = null;
+  clearActiveCrashRescueExpiry();
   try {
     const snap = await getDocs(collection(db, "users", userId, "rescueEvents"));
     snap.docs.forEach((docSnap) => {
@@ -12421,8 +12729,13 @@ async function loadRescueEvents(userId) {
       });
     });
     activeCrashRescue = [...rescueEvents]
-      .filter((entry) => entry.steps.length && !entry.completed)
+      .filter((entry) => (
+        entry.steps.length
+        && !entry.completed
+        && dateToKey(entry.time) === getTodayKey()
+      ))
       .sort((left, right) => right.time.getTime() - left.time.getTime())[0] || null;
+    scheduleActiveCrashRescueExpiry();
   } catch (err) {
     notifyFirestoreError(err);
   }
@@ -13039,7 +13352,9 @@ async function loadHabitQuest(userId) {
 function getTodayCompletedTaskCount() {
   const todayKey = getTodayKey();
   const completedActiveTasks = taskEntries.filter((entry) => (
-    !!entry.completed && dateToKey(entry.completedAt || entry.time) === todayKey
+    !!entry.completed
+    && !isTaskScheduledForFutureDate(entry)
+    && dateToKey(entry.completedAt || entry.time) === todayKey
   )).length;
   const deletedCompletedTasks = wellnessTaskCompletionCache.dateKey === todayKey
     ? getWellnessTaskCacheGhostIds().length
@@ -13276,6 +13591,7 @@ function renderBurnoutRecoveryPlan(options = {}) {
     if (allDone) {
       showToast("Your recovery plan is complete. Take a moment to notice what you did.");
       burnoutPlanActive = false;
+      clearBurnoutPlanExpiry();
       burnoutRecoveryCompletedSteps.clear();
       updateBurnoutRadarUI();
     }
@@ -13283,6 +13599,7 @@ function renderBurnoutRecoveryPlan(options = {}) {
 }
 
 function updateBurnoutRadarUI() {
+  clearBurnoutPlanExpiry();
   if (!burnoutRadarDataReady) {
     burnoutRadarWarningActive = false;
     burnoutRadarCalculatedDateKey = "";
@@ -13372,6 +13689,7 @@ async function applyRecoverySchedule() {
   burnoutRecoveryPlan.push(...activePlan);
   burnoutRecoveryCompletedSteps.clear();
   burnoutPlanActive = true;
+  scheduleBurnoutPlanExpiry();
   if (burnoutWindowEl) burnoutWindowEl.innerText = "Your plan • One step at a time";
   if (burnoutReasonEl) burnoutReasonEl.innerText = "Take whichever steps feel useful, at a pace that works for you. No reminders were created.";
   renderBurnoutRecoveryPlan({ interactive: true });
@@ -14250,6 +14568,7 @@ async function runDailySystemReset(userId, options = {}) {
     if (!options.force && dailySystemResetKey === todayKey) return;
     const utcDayChanged = !!dailySystemResetKey && dailySystemResetKey !== todayKey;
     dailySystemResetKey = todayKey;
+    if (utcDayChanged) renderCrashRescuePlan();
     await Promise.allSettled([
       ensureDailyUsageCurrent(userId),
       ensureAiUsageCurrent(userId),
@@ -14691,39 +15010,16 @@ function getWellnessScoreMeta(scoreValue = 0) {
   return { score, category: "Getting Started", status: "A gentle starting point for today" };
 }
 
-const wellnessScoreCelebrationSessionKeys = new Set();
-
-function maybeShowWellnessScoreCelebration(meta) {
-  const userId = auth.currentUser?.uid;
-  if (meta.score !== 100 || !userId) return;
-
-  const todayKey = getTodayKey();
-  const sessionKey = `${userId}:${todayKey}`;
-  if (wellnessScoreCelebrationSessionKeys.has(sessionKey)) return;
-
-  const storageKey = `lumevine_wellness_score_celebration_${userId}`;
-  try {
-    if (localStorage.getItem(storageKey) === todayKey) {
-      wellnessScoreCelebrationSessionKeys.add(sessionKey);
-      return;
-    }
-    localStorage.setItem(storageKey, todayKey);
-  } catch (err) {
-    structuredLog("warn", "wellness.score_celebration.storage", err?.message || String(err), { userId });
-  }
-
-  wellnessScoreCelebrationSessionKeys.add(sessionKey);
-  openWellnessScoreCelebrationModal();
-}
-
 function hasWellnessScoreInputToday(todayKey = getTodayKey()) {
   const hasWaterToday = waterDates.some((entry) => dateToKey(entry) === todayKey);
   const hasSleepToday = sleepDates.some((entry) => dateToKey(entry) === todayKey);
   const hasMoodToday = moodDates.some((entry) => dateToKey(entry) === todayKey);
   const hasGratitudeToday = gratitudeEntries.some((entry) => dateToKey(entry.time) === todayKey);
-  const hasTaskActivityToday = taskEntries.some((entry) => (
+  const localTodayKey = getLocalDateKey(new Date());
+  const hasTaskActivityToday = getTodayTaskEntries().some((entry) => (
     dateToKey(entry.time) === todayKey
     || dateToKey(entry.completedAt) === todayKey
+    || getTaskScheduledDateKey(entry) === localTodayKey
   ));
   return hasWaterToday
     || hasSleepToday
@@ -14740,7 +15036,6 @@ function setWellnessScorePendingDisplay(suggestions = getEvidenceBasedWellbeingS
     wellnessScoreEl.dataset.score = "";
     wellnessScoreEl.dataset.status = "Waiting";
     wellnessScoreEl.dataset.calculated = "false";
-    wellnessScoreEl.classList.remove("wellness-score-celebration");
   }
   if (wellnessStatusEl) {
     wellnessStatusEl.innerText = "Your reflection will take shape after a check-in.";
@@ -14756,12 +15051,10 @@ function setWellnessScoreDisplay(scoreValue = 0) {
   if (!wellnessScoreEl || !wellnessStatusEl) return getWellnessScoreMeta(scoreValue);
   const meta = getWellnessScoreMeta(scoreValue);
   wellnessScoreEl.innerText = meta.category;
-  wellnessScoreEl.classList.toggle("wellness-score-celebration", meta.score === 100);
   wellnessScoreEl.dataset.score = String(meta.score);
   wellnessScoreEl.dataset.status = meta.status;
   wellnessScoreEl.dataset.calculated = "true";
   wellnessStatusEl.innerText = meta.status;
-  maybeShowWellnessScoreCelebration(meta);
   return meta;
 }
 
@@ -14783,36 +15076,6 @@ function closeWellnessScoreInfoModal(event) {
   if (event && event.currentTarget === wellnessScoreInfoModal && event.target !== wellnessScoreInfoModal) return;
   if (wellnessScoreInfoModal) wellnessScoreInfoModal.style.display = "none";
 }
-
-let wellnessScoreCelebrationReturnFocus = null;
-
-function openWellnessScoreCelebrationModal() {
-  if (!wellnessScoreCelebrationModal) {
-    structuredLog("error", "wellness.score_celebration.modal_missing", "Wellness celebration modal is unavailable");
-    return;
-  }
-  wellnessScoreCelebrationReturnFocus = document.activeElement instanceof HTMLElement
-    ? document.activeElement
-    : null;
-  wellnessScoreCelebrationModal.classList.add("is-open");
-  wellnessScoreCelebrationModal.setAttribute("aria-hidden", "false");
-  wellnessCelebrationCloseBtn?.focus({ preventScroll: true });
-}
-
-function closeWellnessScoreCelebrationModal(event) {
-  if (event && event.currentTarget === wellnessScoreCelebrationModal && event.target !== wellnessScoreCelebrationModal) return;
-  if (!wellnessScoreCelebrationModal) return;
-  wellnessScoreCelebrationModal.classList.remove("is-open");
-  wellnessScoreCelebrationModal.setAttribute("aria-hidden", "true");
-  wellnessScoreCelebrationReturnFocus?.focus?.({ preventScroll: true });
-  wellnessScoreCelebrationReturnFocus = null;
-}
-
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && wellnessScoreCelebrationModal?.classList.contains("is-open")) {
-    closeWellnessScoreCelebrationModal();
-  }
-});
 
 function getEvidenceBasedWellbeingSuggestions({
   moodLabel = "",
@@ -15545,6 +15808,9 @@ function focusDashboardCard(cardType) {
   const target = targets[cardType];
   const card = target?.closest(".card");
   if (!card) return;
+  if (card.hidden && card.dataset.appView) {
+    window.setDashboardView?.(card.dataset.appView, false);
+  }
   card.scrollIntoView({ behavior: "smooth", block: "center" });
   window.setTimeout(() => target?.focus(), 350);
 }
@@ -15760,7 +16026,11 @@ function getMinimumDayPlanTemplate(userId, dateKey, energy, preferredTemplateId 
 function renderMinimumDayPlan() {
   const summary = document.getElementById("minimumDayPlanSummary");
   const actionsList = document.getElementById("minimumDayPlanActions");
-  if (!summary || !actionsList) return;
+  const planContent = document.getElementById("minimumDayPlanContent");
+  const emptyState = document.getElementById("minimumDayEmptyState");
+  const planTitle = document.getElementById("minimumDayPlanTitle");
+  const planDuration = document.getElementById("minimumDayPlanDuration");
+  if (!summary || !actionsList || !planContent || !emptyState || !planTitle || !planDuration) return;
 
   const todayKey = getTodayKey();
   const selectedEnergy = minimumDayPlan.dateKey === todayKey ? minimumDayPlan.energy : "";
@@ -15778,7 +16048,8 @@ function renderMinimumDayPlan() {
 
   actionsList.replaceChildren();
   if (!selectedEnergy) {
-    summary.textContent = "Pick the amount of energy that feels right, or leave this untouched.";
+    planContent.hidden = true;
+    emptyState.hidden = false;
     return;
   }
 
@@ -15789,10 +16060,14 @@ function renderMinimumDayPlan() {
     minimumDayPlan.templateId
   );
   if (!template) return;
+  planContent.hidden = false;
+  emptyState.hidden = true;
   const pendingTasks = getTodayTaskEntries()
     .filter((entry) => !entry?.completed && String(entry?.text || "").trim())
     .map((entry) => String(entry.text).trim());
-  summary.textContent = `${template.title} · about ${template.duration}. Times are suggestions; take a break or stop whenever you want.`;
+  planTitle.textContent = template.title;
+  planDuration.textContent = `${template.duration} suggested`;
+  summary.textContent = "Start with any step that helps. The order and timing are flexible.";
   template.steps.forEach((step) => {
     const item = document.createElement("li");
     item.className = "minimum-day-step";
@@ -16058,8 +16333,9 @@ function getCrashRiskSnapshot() {
   }, "");
   const moodMeta = getMoodStateMeta(moodToday);
 
-  const totalTasks = taskEntries.length;
-  const doneTasks = taskEntries.filter((entry) => !!entry.completed).length;
+  const availableTasks = getTaskEntriesAvailableToday();
+  const totalTasks = availableTasks.length;
+  const doneTasks = availableTasks.filter((entry) => !!entry.completed).length;
   const pendingTasks = Math.max(0, totalTasks - doneTasks);
   const pendingRatio = totalTasks ? Math.max(0, pendingTasks / totalTasks) : 0;
   const gratitudeToday = gratitudeEntries.some((entry) => dateToKey(entry.time) === todayKey);
@@ -16193,7 +16469,7 @@ function renderProgressMilestones() {
   if (!progressMilestones) return;
 
   const currentScore = calculateWellnessScoreValue();
-  const completedTasks = taskEntries.filter((entry) => !!entry.completed).length;
+  const completedTasks = getTaskEntriesAvailableToday().filter((entry) => !!entry.completed).length;
   const moodStreak = calcStreak(moodDates);
   const waterStreak = calcStreak(waterDates);
   const gratitudeStreak = calcStreak(gratitudeEntries.map((entry) => entry.time));
@@ -16270,6 +16546,7 @@ async function runCrashRescueFlow(options = {}) {
       completed: false
     };
     rescueEvents.push(activeCrashRescue);
+    scheduleActiveCrashRescueExpiry();
     renderCrashRescuePlan();
 
     wellnessActionBoost = Math.min(20, (Number(wellnessActionBoost) || 0) + 2);
@@ -16300,11 +16577,11 @@ function updateInsights() {
   const gratitudeStreak = calcStreak(gratitudeEntries.map((entry) => entry.time));
   const challengeStreak = calcDailyChallengeStreak();
 
-  const totalTasks = taskEntries.length;
-  const doneTasks = taskEntries.filter((entry) => !!entry.completed).length;
+  const availableTasks = getTaskEntriesAvailableToday();
+  const totalTasks = availableTasks.length;
+  const doneTasks = availableTasks.filter((entry) => !!entry.completed).length;
   const taskCompletion = totalTasks ? Math.round((doneTasks / totalTasks) * 100) : 0;
-  const todayKey = getTodayKey();
-  const todayTasks = taskEntries.filter((entry) => dateToKey(entry.time) === todayKey);
+  const todayTasks = getTodayTaskEntries();
   const doneTodayTasks = todayTasks.filter((entry) => !!entry.completed).length;
   const todayTaskCompletion = todayTasks.length
     ? Math.round((doneTodayTasks / todayTasks.length) * 100)
@@ -16777,7 +17054,7 @@ async function saveDailyRoutineStartTime(timeText) {
 }
 
 function hasRoutineHistoryData() {
-  return taskEntries.length > 0
+  return getTaskEntriesAvailableToday().length > 0
     || moodDates.length > 0
     || sleepDates.length > 0;
 }
@@ -17624,6 +17901,7 @@ function renderStartupBehaviorMemory() {
 
   const tasksDoneByDay = new Map();
   taskEntries.forEach((entry) => {
+    if (isTaskScheduledForFutureDate(entry)) return;
     if (!entry?.completed) return;
     const key = dateToKey(entry.completedAt || entry.time);
     if (!key || !dayKeys.includes(key)) return;
@@ -20049,8 +20327,14 @@ function getRelevantLocalAiConversation(input, memoryPairs) {
   return bestPair ? [bestPair] : [];
 }
 
-function buildLocalAiMessages(input) {
+function buildLocalAiMessages(input, mathResult = null) {
   const messages = [];
+  if (mathResult) {
+    messages.push({
+      role: "system",
+      content: `Solve the user's arithmetic request. A trusted local calculation for ${mathResult.expression} is ${mathResult.result}. Use that exact result, explain briefly if useful, and end with the numeric answer ${mathResult.result}.`
+    });
+  }
   const recentPairs = getRelevantLocalAiConversation(input, aiSessionState.memoryPairs);
   recentPairs.forEach((pair) => {
     const previousUser = cleanLocalAiContext(pair?.user, 500);
@@ -20062,14 +20346,14 @@ function buildLocalAiMessages(input) {
   return messages;
 }
 
-async function generateLocalAiResponse(input) {
+async function generateLocalAiResponse(input, mathResult = null) {
   if (
     !localAiPipeline
     || localAiOfflineMode
     || firestoreConnectivityOffline
   ) return "";
   try {
-    const result = await localAiPipeline(buildLocalAiMessages(input), {
+    const result = await localAiPipeline(buildLocalAiMessages(input, mathResult), {
       max_new_tokens: 512,
       do_sample: true,
       temperature: 0.1,
@@ -20094,6 +20378,11 @@ async function generateLocalAiResponse(input) {
       ""
     ).trim();
     if (!response || normalizeLocalIntentText(response) === normalizeLocalIntentText(input)) return "";
+    if (mathResult) {
+      const numericTokens = response.match(/-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi) || [];
+      const generatedResult = Number(numericTokens[numericTokens.length - 1]);
+      if (!Number.isFinite(generatedResult) || generatedResult !== mathResult.result) return "";
+    }
     return response;
   } catch (error) {
     localAiPipeline = null;
@@ -20770,6 +21059,7 @@ function buildPatternMetricMaps(maxDays = 30) {
 
   const tasksDoneByDay = new Map();
   taskEntries.forEach((entry) => {
+    if (isTaskScheduledForFutureDate(entry)) return;
     if (!entry?.completed) return;
     const key = dateToKey(entry.completedAt || entry.time);
     if (!key || !daySet.has(key)) return;
@@ -20941,6 +21231,7 @@ function buildTrendSignals() {
 
   const tasksByDay = new Map();
   taskEntries.forEach((entry) => {
+    if (isTaskScheduledForFutureDate(entry)) return;
     if (!entry?.completed) return;
     const key = dateToKey(entry.completedAt || entry.time);
     if (!key || !last7Keys.includes(key)) return;
@@ -21068,9 +21359,10 @@ function getWellnessTaskCacheGhostIds() {
 
 function getWellnessTaskScoreCounts() {
   const ghostCompletedCount = getWellnessTaskCacheGhostIds().length;
-  const completedCount = taskEntries.filter((entry) => !!entry.completed).length;
+  const availableTasks = getTaskEntriesAvailableToday();
+  const completedCount = availableTasks.filter((entry) => !!entry.completed).length;
   return {
-    totalTasks: taskEntries.length + ghostCompletedCount,
+    totalTasks: availableTasks.length + ghostCompletedCount,
     doneTasks: completedCount + ghostCompletedCount
   };
 }
@@ -21143,9 +21435,10 @@ function getWellnessSnapshot() {
   const moodToday = getTodayMood();
   const sleepToday = getTodaySleep();
   const sleepLogged = sleepDates.some((date) => dateToKey(date) === todayKey);
-  const totalTasks = taskEntries.length;
-  const doneTasks = taskEntries.filter((entry) => !!entry.completed).length;
-  const pendingTasks = taskEntries.filter((entry) => !entry.completed).length;
+  const availableTasks = getTaskEntriesAvailableToday();
+  const totalTasks = availableTasks.length;
+  const doneTasks = availableTasks.filter((entry) => !!entry.completed).length;
+  const pendingTasks = availableTasks.filter((entry) => !entry.completed).length;
   const gratitudeToday = gratitudeEntries.some((entry) => dateToKey(entry.time) === todayKey);
   const scoreReflected = hasWellnessScoreInputToday();
   const score = scoreReflected ? calculateWellnessScoreValue() : null;
@@ -21626,9 +21919,10 @@ function removeTaskTimingText(inputText) {
 function findTaskForAi(query) {
   const rawQuery = stripWrappingQuotes(String(query || "").trim());
   if (!rawQuery) return null;
-  if (/^\d+$/.test(rawQuery)) return taskEntries[Number(rawQuery) - 1] || null;
+  const availableTasks = getTaskEntriesAvailableToday();
+  if (/^\d+$/.test(rawQuery)) return availableTasks[Number(rawQuery) - 1] || null;
   const lowered = rawQuery.toLowerCase();
-  return taskEntries.find((entry) => String(entry.text || "").toLowerCase().includes(lowered)) || null;
+  return availableTasks.find((entry) => String(entry.text || "").toLowerCase().includes(lowered)) || null;
 }
 
 async function rescheduleTaskFromAi(user, query, schedule) {
@@ -21663,7 +21957,8 @@ function mapMoodFromInput(text) {
 
 async function editTaskFromAi(user, query, nextText) {
   if (!user?.uid) return { ok: false, message: "Please sign in first." };
-  if (!taskEntries.length) return { ok: false, message: "No tasks found." };
+  const availableTasks = getTaskEntriesAvailableToday();
+  if (!availableTasks.length) return { ok: false, message: "No tasks found." };
 
   const rawQuery = stripWrappingQuotes(String(query || "").trim());
   const rawNextText = stripWrappingQuotes(String(nextText || "").trim());
@@ -21672,12 +21967,12 @@ async function editTaskFromAi(user, query, nextText) {
   let target = null;
   if (/^\d+$/.test(rawQuery)) {
     const index = Number(rawQuery) - 1;
-    if (index >= 0 && index < taskEntries.length) target = taskEntries[index];
+    if (index >= 0 && index < availableTasks.length) target = availableTasks[index];
   }
 
   if (!target) {
     const lowered = rawQuery.toLowerCase();
-    target = taskEntries.find((entry) => String(entry.text || "").toLowerCase().includes(lowered));
+    target = availableTasks.find((entry) => String(entry.text || "").toLowerCase().includes(lowered));
   }
 
   if (!target || !target.id) return { ok: false, message: "No matching task found." };
@@ -21694,25 +21989,26 @@ async function editTaskFromAi(user, query, nextText) {
 
 async function setTaskCompletionFromAi(user, query, completed) {
   if (!user?.uid) return { ok: false, message: "Please sign in first." };
-  if (!taskEntries.length) return { ok: false, message: "No tasks found." };
+  const availableTasks = getTaskEntriesAvailableToday();
+  if (!availableTasks.length) return { ok: false, message: "No tasks found." };
 
   const rawQuery = String(query || "").trim();
   let target = null;
 
   if (/^\d+$/.test(rawQuery)) {
     const index = Number(rawQuery) - 1;
-    if (index >= 0 && index < taskEntries.length) {
-      target = taskEntries[index];
+    if (index >= 0 && index < availableTasks.length) {
+      target = availableTasks[index];
     }
   }
 
   if (!target && rawQuery) {
     const lowered = rawQuery.toLowerCase();
-    target = taskEntries.find((entry) => String(entry.text || "").toLowerCase().includes(lowered));
+    target = availableTasks.find((entry) => String(entry.text || "").toLowerCase().includes(lowered));
   }
 
   if (!target) {
-    target = taskEntries.find((entry) => (!!entry.completed) !== (!!completed));
+    target = availableTasks.find((entry) => (!!entry.completed) !== (!!completed));
   }
 
   if (!target || !target.id) return { ok: false, message: "No matching task found." };
@@ -22033,8 +22329,9 @@ async function tryAiAction(input, user, options = {}) {
   }
 
   if (/^(?:list|show|view)\s+(?:my\s+)?(?:tasks|todos|productivity\s+tasks)$/i.test(msg)) {
-    if (!taskEntries.length) return "ℹ️ You have no tasks right now.";
-    const lines = taskEntries.slice(0, 12).map((entry, index) => {
+    const availableTasks = getTaskEntriesAvailableToday();
+    if (!availableTasks.length) return "ℹ️ You have no tasks right now.";
+    const lines = availableTasks.slice(0, 12).map((entry, index) => {
       const mark = entry.completed ? "[x]" : "[ ]";
       return `${index + 1}) ${mark} ${entry.text || "Task"}`;
     });
@@ -22450,7 +22747,8 @@ async function buildSmartAiResponse(input, user) {
     };
   }
 
-  const localModelResponse = await generateLocalAiResponse(normalizedInput);
+  const mathResult = calculateExpressionFromText(normalizedInput);
+  const localModelResponse = await generateLocalAiResponse(normalizedInput, mathResult);
   if (localModelResponse) {
     aiSessionState.turnCount += 1;
     aiSessionState.lastUserMessage = normalizedInput;
@@ -22472,7 +22770,6 @@ async function buildSmartAiResponse(input, user) {
   const snapshot = getWellnessSnapshot();
   aiSessionState.lastSnapshot = snapshot;
   const recentContext = aiRecentPrompts.slice(-3).join(" • ");
-  const mathResult = calculateExpressionFromText(normalizedInput);
   const emotion = detectEmotionFromText(msg);
   const detailedEmotion = detectDetailedEmotionFromText(msg);
   const tone = buildAdaptiveTone(emotion, aiSessionState.turnCount);
@@ -23440,10 +23737,11 @@ window.addEventListener("load", () => {
   if (chat?.querySelector(".chat-message")) scrollChatToLatest();
 });
 
-function renderAiTypingMessage(anchorRow = null) {
+function renderAiTypingMessage(anchorRow = null, createdAt = getServerNowDate()) {
   clearStatusState(chat);
   const row = document.createElement("div");
   row.className = "chat-message is-ai ai-typing-message";
+  row.dataset.chatDayKey = anchorRow?.dataset.chatDayKey || getLocalDateKey(createdAt) || "";
   row.setAttribute("aria-live", "polite");
   row.setAttribute("aria-label", "Thinking");
 
@@ -23515,11 +23813,44 @@ async function revealAiResponse(row, messageText, isHtml) {
   setChatText(textNode, displayText, displayIsHtml, displayIsMarkdown);
 }
 
-function renderChatMessage(role, messageText, isHtml, chatId, fieldName) {
+function getChatDaySeparatorLabel(dateValue) {
+  const date = toDateSafe(dateValue) || getServerNowDate();
+  const dayKey = getLocalDateKey(date);
+  const now = new Date();
+  const todayKey = getLocalDateKey(now);
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (dayKey === todayKey) return "Today";
+  if (dayKey === getLocalDateKey(yesterday)) return "Yesterday";
+  const label = date.toLocaleDateString(undefined, { day: "numeric", month: "long" });
+  return date.getFullYear() === now.getFullYear()
+    ? label
+    : `${label} ${date.getFullYear()}`;
+}
+
+function renderChatDaySeparator(dateValue, dayKey) {
+  const separator = document.createElement("div");
+  separator.className = "chat-day-separator";
+  separator.dataset.chatDayKey = dayKey;
+  separator.setAttribute("role", "separator");
+  separator.setAttribute("aria-label", getChatDaySeparatorLabel(dateValue));
+  const label = document.createElement("span");
+  label.textContent = getChatDaySeparatorLabel(dateValue);
+  separator.appendChild(label);
+  chat.appendChild(separator);
+}
+
+function renderChatMessage(role, messageText, isHtml, chatId, fieldName, createdAt = getServerNowDate()) {
   clearStatusState(chat);
+  const messageDate = toDateSafe(createdAt) || getServerNowDate();
+  const dayKey = getLocalDateKey(messageDate) || "";
+  if (chat.lastElementChild?.dataset.chatDayKey !== dayKey) {
+    renderChatDaySeparator(messageDate, dayKey);
+  }
   const row = document.createElement("div");
   row.className = "chat-message";
   row.classList.add(role === "user" ? "is-user" : "is-ai");
+  row.dataset.chatDayKey = dayKey;
 
   const textNode = document.createElement("div");
   textNode.className = "chat-text";
@@ -23655,10 +23986,11 @@ async function editChatMessage(chatId, fieldName, textNode, role) {
 }
 
 function renderChatPair(entry) {
-  renderChatMessage("user", entry.userMessage || "", false, entry.id, "userMessage");
+  const createdAt = entry.createdAt || entry.time || getServerNowDate();
+  renderChatMessage("user", entry.userMessage || "", false, entry.id, "userMessage", createdAt);
   const aiResponse = entry.aiResponse || "";
   const aiResponseIsHtml = !!entry.aiResponseIsHtml;
-  renderChatMessage("ai", aiResponse, aiResponseIsHtml, entry.id, "aiResponse");
+  renderChatMessage("ai", aiResponse, aiResponseIsHtml, entry.id, "aiResponse", createdAt);
   rememberAiResponseSignature(aiResponse, aiResponseIsHtml);
   rememberAssistantQuestion(aiResponse, aiResponseIsHtml);
 
@@ -23700,25 +24032,6 @@ function setAiClearButtonState(hasChats) {
   aiClearBtn.disabled = !canClear;
   aiClearBtn.title = canClear ? "" : "No AI chats to clear";
 }
-
-function setTimeMirrorClearButtonState(hasContent) {
-  if (!timeMirrorClearBtn) return;
-  const canClear = !!hasContent;
-  timeMirrorClearBtn.disabled = !canClear;
-  timeMirrorClearBtn.title = canClear ? "" : "No time mirror content to clear";
-  if (futureTask) futureTask.style.display = canClear ? "none" : "block";
-  if (timeMirrorCheckBtn) timeMirrorCheckBtn.style.display = canClear ? "none" : "inline-block";
-}
-
-async function clearTimeMirror() {
-  if (!timeMirror || timeMirrorClearBtn?.disabled) return;
-  const confirmed = await appConfirm("Clear Time Traveller Mirror output?", { title: "Clear output", confirmText: "Clear" });
-  if (!confirmed) return;
-  timeMirror.innerHTML = "";
-  setTimeMirrorClearButtonState(false);
-}
-
-setTimeMirrorClearButtonState(!!String(timeMirror?.textContent || "").trim());
 
 function containsAbusiveLanguage(inputText) {
   const raw = String(inputText || "").toLowerCase();
@@ -24000,8 +24313,9 @@ async function aiChat(){
   setAiClearButtonState(false);
   if (aiTalkBtn) aiTalkBtn.disabled = true;
   aiInput.value = "";
-  const userRow = renderChatMessage("user", input, false, null, null);
-  const typingRow = renderAiTypingMessage();
+  const messageCreatedAt = getServerNowDate();
+  const userRow = renderChatMessage("user", input, false, null, null, messageCreatedAt);
+  const typingRow = renderAiTypingMessage(null, messageCreatedAt);
   const typingStartedAt = Date.now();
 
   try {
@@ -24123,6 +24437,7 @@ const queuedReminderReleaseIds = new Set();
 let reminderReleaseTimerId = null;
 let reminderLastReleaseAtMs = 0;
 let reminderReleaseSequence = 0;
+let reminderReleaseBlockedId = "";
 const reminderAlertModal = document.getElementById("reminderAlertModal");
 const reminderAlertTitle = document.getElementById("reminderAlertTitle");
 const reminderAlertMessage = document.getElementById("reminderAlertMessage");
@@ -24160,19 +24475,25 @@ function showReminderAlert(reminderId, reminderTextValue, onSnooze) {
   presentNextReminderAlert();
 }
 
-function finishActiveReminderAlert() {
+function finishActiveReminderAlert(dismissed = true) {
   if (!activeReminderAlert) return;
   const finishedAlert = activeReminderAlert;
   activeReminderAlert = null;
   queuedReminderAlertIds.delete(finishedAlert.id);
   reminderAlertModal.style.display = "none";
   reminderAlertModal.setAttribute("aria-hidden", "true");
+  if (dismissed && reminderReleaseBlockedId === finishedAlert.id) {
+    reminderReleaseBlockedId = "";
+  }
   if (reminderAlertQueue.length) {
     queueMicrotask(presentNextReminderAlert);
   } else {
     const returnFocus = reminderAlertReturnFocus;
     reminderAlertReturnFocus = null;
     if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
+  }
+  if (!reminderReleaseBlockedId) {
+    scheduleReminderRelease(Math.max(0, REMINDER_RELEASE_GAP_MS - (Date.now() - reminderLastReleaseAtMs)));
   }
 }
 
@@ -24188,19 +24509,29 @@ function scheduleReminderRelease(delayMs) {
     }
 
     reminderReleaseQueue.sort((a, b) => a.addedAtMs - b.addedAtMs || a.sequence - b.sequence);
-    const nextRelease = reminderReleaseQueue.shift();
+    const releasableIndex = reminderReleaseQueue.findIndex((queued) => (
+      !queued.waitForDismissal
+      || !reminderReleaseBlockedId
+      || queued.id === reminderReleaseBlockedId
+    ));
+    if (releasableIndex < 0) return;
+    const [nextRelease] = reminderReleaseQueue.splice(releasableIndex, 1);
     queuedReminderReleaseIds.delete(nextRelease.id);
+    if (nextRelease.waitForDismissal) reminderReleaseBlockedId = nextRelease.id;
     reminderLastReleaseAtMs = Date.now();
     try {
       nextRelease.release();
     } catch (err) {
+      if (reminderReleaseBlockedId === nextRelease.id && activeReminderAlert?.id !== nextRelease.id) {
+        reminderReleaseBlockedId = "";
+      }
       structuredLog("error", "reminders.release", err?.message || String(err), { reminderId: nextRelease.id });
     }
     if (reminderReleaseQueue.length) scheduleReminderRelease(REMINDER_RELEASE_GAP_MS);
   }, Math.max(0, delayMs));
 }
 
-function queueReminderRelease(entry, release) {
+function queueReminderRelease(entry, release, options = {}) {
   const reminderId = String(entry?.id || "");
   if (!reminderId || queuedReminderReleaseIds.has(reminderId)) return;
   queuedReminderReleaseIds.add(reminderId);
@@ -24208,6 +24539,7 @@ function queueReminderRelease(entry, release) {
     id: reminderId,
     addedAtMs: getReminderSortMs(entry),
     sequence: reminderReleaseSequence++,
+    waitForDismissal: options.waitForDismissal === true,
     release
   });
   scheduleReminderRelease(
@@ -24228,6 +24560,10 @@ function cancelQueuedReminderRelease(reminderId) {
     clearTimeout(reminderReleaseTimerId);
     reminderReleaseTimerId = null;
   }
+  if (reminderReleaseBlockedId === normalizedId && activeReminderAlert?.id !== normalizedId) {
+    reminderReleaseBlockedId = "";
+    scheduleReminderRelease(0);
+  }
 }
 
 async function snoozeActiveReminderAlert() {
@@ -24236,7 +24572,7 @@ async function snoozeActiveReminderAlert() {
   reminderAlertSnoozeBtn.textContent = "Snoozing…";
   try {
     if (await activeReminderAlert.onSnooze()) {
-      finishActiveReminderAlert();
+      finishActiveReminderAlert(false);
       return;
     }
   } catch (err) {
@@ -24292,6 +24628,7 @@ function clearAllReminderTimers() {
   reminderAlertQueue.length = 0;
   queuedReminderAlertIds.clear();
   if (activeReminderAlert) finishActiveReminderAlert();
+  reminderReleaseBlockedId = "";
   if (reminderQuietHoursStatusTimeoutId) {
     clearTimeout(reminderQuietHoursStatusTimeoutId);
     reminderQuietHoursStatusTimeoutId = null;
@@ -24797,13 +25134,60 @@ function renderReminder(entry, options = {}) {
   let reminderTextValue = entry.text || "Reminder";
   const reminderMinutes = Number(entry.minutes) || 0;
   let targetAtMs = Number(entry.targetAtMs) || (getServerNowDate().getTime() + reminderMinutes * 60000);
+  let scheduledForAtMs = Number(entry.scheduledForAtMs) || targetAtMs;
+  let allowDuringQuietHours = entry.allowDuringQuietHours === true;
+  entry.scheduledForAtMs = scheduledForAtMs;
+  entry.allowDuringQuietHours = allowDuringQuietHours;
   let secondsRemaining = 0;
   let quietHoursDeferred = entry.quietHoursDeferred === true;
   let quietHoursSnoozeDeferred = quietHoursDeferred && entry.quietHoursSnoozeDeferred === true;
   let shouldPlayOnDue = targetAtMs > getServerNowDate().getTime() || quietHoursDeferred;
 
+  const reminderContent = document.createElement("div");
+  reminderContent.className = "reminder-content";
   const actions = document.createElement("div");
   actions.className = "item-actions";
+  const quietHoursOption = document.createElement("label");
+  quietHoursOption.className = "reminder-quiet-allow";
+  quietHoursOption.hidden = true;
+  const quietHoursCheckbox = document.createElement("input");
+  quietHoursCheckbox.type = "checkbox";
+  quietHoursCheckbox.checked = allowDuringQuietHours;
+  const quietHoursOptionText = document.createElement("span");
+  quietHoursOptionText.textContent = "Allow this reminder during Quiet Hours";
+  quietHoursOption.append(quietHoursCheckbox, quietHoursOptionText);
+
+  function renderQuietHoursOption() {
+    const nowMs = getServerNowDate().getTime();
+    const fallsInQuietHours = !!getReminderQuietHoursEndAt(new Date(scheduledForAtMs));
+    quietHoursOption.hidden = !fallsInQuietHours
+      || entry.completed === true
+      || (targetAtMs <= nowMs && !quietHoursDeferred && !shouldPlayOnDue);
+    quietHoursCheckbox.checked = allowDuringQuietHours;
+  }
+
+  quietHoursCheckbox.addEventListener("change", () => {
+    const user = auth.currentUser;
+    if (!user || !entry.id) {
+      quietHoursCheckbox.checked = allowDuringQuietHours;
+      showToast("Please sign in to change this reminder.");
+      return;
+    }
+    const previousValue = allowDuringQuietHours;
+    allowDuringQuietHours = quietHoursCheckbox.checked;
+    entry.allowDuringQuietHours = allowDuringQuietHours;
+    renderQuietHoursOption();
+    reconcileReminderSchedule();
+    void fsUpdateDoc(doc(db, "users", user.uid, "reminders", entry.id), {
+      allowDuringQuietHours
+    }, "reminders").catch((err) => {
+      allowDuringQuietHours = previousValue;
+      entry.allowDuringQuietHours = previousValue;
+      quietHoursCheckbox.checked = previousValue;
+      reconcileReminderSchedule();
+      notifyFirestoreError(err);
+    });
+  });
 
   const editBtn = document.createElement("button");
   editBtn.textContent = "✏️";
@@ -24896,6 +25280,7 @@ function renderReminder(entry, options = {}) {
     void fsUpdateDoc(doc(db, "users", user.uid, "reminders", entry.id), {
       targetAtMs: nextTargetAtMs,
       minutes: nextMinutes,
+      scheduledForAtMs,
       quietHoursDeferred: isDeferred,
       quietHoursSnoozeDeferred: nextSnoozeDeferred
     }, "reminders").catch((err) => notifyFirestoreError(err));
@@ -24903,15 +25288,18 @@ function renderReminder(entry, options = {}) {
 
   function reconcileReminderSchedule() {
     if (entry.id) clearReminderTimer(entry.id);
+    const wasQuietHoursDeferred = quietHoursDeferred;
+    renderQuietHoursOption();
     if (quietHoursDeferred) {
-      const quietEnd = getReminderQuietHoursEndAt();
-      if (quietEnd) {
+      const quietEnd = allowDuringQuietHours
+        ? null
+        : getReminderQuietHoursEndAt(new Date(scheduledForAtMs));
+      const nowMs = getServerNowDate().getTime();
+      if (quietEnd && quietEnd.getTime() > nowMs) {
         updateQuietDeferralState(quietEnd.getTime(), true, quietHoursSnoozeDeferred);
-      } else if (quietHoursSnoozeDeferred && reminderQuietHours.enabled && targetAtMs > getServerNowDate().getTime()) {
-        // Keep a snooze scheduled for the upcoming quiet-hours end.
       } else {
         shouldPlayOnDue = true;
-        updateQuietDeferralState(getServerNowDate().getTime(), false, false);
+        updateQuietDeferralState(Math.max(scheduledForAtMs, nowMs), false, false);
       }
     }
     secondsRemaining = Math.max(0, Math.ceil((targetAtMs - getServerNowDate().getTime()) / 1000));
@@ -24930,7 +25318,7 @@ function renderReminder(entry, options = {}) {
     }
 
     const quietEnd = getReminderQuietHoursEndAt();
-    if (quietEnd && shouldPlayOnDue) {
+    if (quietEnd && shouldPlayOnDue && !allowDuringQuietHours) {
       updateQuietDeferralState(quietEnd.getTime(), true, false);
       secondsRemaining = Math.max(0, Math.ceil((targetAtMs - getServerNowDate().getTime()) / 1000));
       renderReminderLabel();
@@ -24952,11 +25340,12 @@ function renderReminder(entry, options = {}) {
     shouldPlayOnDue = false;
     secondsRemaining = 0;
     renderReminderLabel();
+    renderQuietHoursOption();
     if (shouldPlayDeferredReminder) {
       if (entry.quietHoursDeferred === true) updateQuietDeferralState(targetAtMs, false, false);
       queueReminderRelease(entry, () => {
         void playReminderChimeWithAudioDucking(reminderTextValue, entry.id, snoozeReminder);
-      });
+      }, { waitForDismissal: wasQuietHoursDeferred });
     }
   }
 
@@ -24966,19 +25355,22 @@ function renderReminder(entry, options = {}) {
     const nowMs = getServerNowDate().getTime();
     const snoozeTargetAtMs = nowMs + 10 * 60 * 1000;
     const quietEndAtSnooze = getReminderQuietHoursEndAt(new Date(snoozeTargetAtMs));
-    const snoozeDelayed = !!quietEndAtSnooze;
-    const nextTargetAtMs = quietEndAtSnooze ? quietEndAtSnooze.getTime() : snoozeTargetAtMs;
+    const snoozeDelayed = !allowDuringQuietHours && !!quietEndAtSnooze;
+    const nextTargetAtMs = snoozeDelayed ? quietEndAtSnooze.getTime() : snoozeTargetAtMs;
     const nextMinutes = Math.max(1, Math.ceil((nextTargetAtMs - nowMs) / 60000));
     try {
       await fsUpdateDoc(doc(db, "users", user.uid, "reminders", entry.id), {
         targetAtMs: nextTargetAtMs,
+        scheduledForAtMs: snoozeTargetAtMs,
         minutes: nextMinutes,
         quietHoursDeferred: snoozeDelayed,
         quietHoursSnoozeDeferred: snoozeDelayed
       }, "reminders");
       if (auth.currentUser?.uid !== user.uid) return false;
       targetAtMs = nextTargetAtMs;
+      scheduledForAtMs = snoozeTargetAtMs;
       entry.targetAtMs = nextTargetAtMs;
+      entry.scheduledForAtMs = snoozeTargetAtMs;
       entry.minutes = nextMinutes;
       entry.quietHoursDeferred = snoozeDelayed;
       entry.quietHoursSnoozeDeferred = snoozeDelayed;
@@ -24996,8 +25388,9 @@ function renderReminder(entry, options = {}) {
   if (entry.id) reminderScheduleReconciliations.set(entry.id, reconcileReminderSchedule);
   reconcileReminderSchedule();
 
+  reminderContent.append(label, quietHoursOption);
   actions.append(editBtn, deleteBtn);
-  li.append(label, actions);
+  li.append(reminderContent, actions);
   if (insertAtTop && reminders.firstChild) {
     reminders.insertBefore(li, reminders.firstChild);
   } else {
@@ -25087,11 +25480,20 @@ async function addReminder() {
         amount: Number(rawAmount),
         unit: normalizeReminderUnitValue(rawUnit),
         targetAtMs,
+        scheduledForAtMs: targetAtMs,
+        allowDuringQuietHours: false,
         createdAt: serverTimestamp()
       });
       reminderSaved = true;
 
-      renderReminder({ id: ref.id, text: t, minutes: m, targetAtMs }, { insertAtTop: true });
+      renderReminder({
+        id: ref.id,
+        text: t,
+        minutes: m,
+        targetAtMs,
+        scheduledForAtMs: targetAtMs,
+        allowDuringQuietHours: false
+      }, { insertAtTop: true });
       const reminderMsg = pickNonRepeatingVariant(AI_REMINDER_ADDED_POOL, 'reminder_set')
         .replaceAll('{text}', t)
         .replaceAll('{minutes}', formatReminderAmountAndUnit(rawAmount, rawUnit))
@@ -25123,6 +25525,207 @@ async function addReminder() {
 }
 
 // Tasks
+const TASK_SCHEDULE_MAX_DAYS_AHEAD = 2;
+let taskScheduleRolloverTimerId = null;
+
+function getLocalDateKey(dateValue) {
+  const date = toDateSafe(dateValue);
+  if (!date || Number.isNaN(date.getTime())) return null;
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function normalizeTaskScheduleDateKey(value) {
+  const match = String(value || "").trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsed = new Date(year, month - 1, day, 12);
+  return parsed.getFullYear() === year
+    && parsed.getMonth() === month - 1
+    && parsed.getDate() === day
+    ? `${match[1]}-${match[2]}-${match[3]}`
+    : null;
+}
+
+function getTaskScheduledDateKey(entry) {
+  return normalizeTaskScheduleDateKey(entry?.scheduledDateKey);
+}
+
+function getTaskDateKey(entry) {
+  return getTaskScheduledDateKey(entry) || dateToKey(entry?.time);
+}
+
+function getTaskAnalyticsDate(entry) {
+  const taskDateKey = getTaskDateKey(entry);
+  if (!taskDateKey) return toDateSafe(entry?.time);
+  const [year, month, day] = taskDateKey.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day));
+}
+
+function isTaskScheduledForFutureDate(entry, todayKey = getLocalDateKey(new Date())) {
+  const scheduledDateKey = getTaskScheduledDateKey(entry);
+  return !!scheduledDateKey && !!todayKey && scheduledDateKey > todayKey;
+}
+
+function getTaskEntriesAvailableToday() {
+  return taskEntries.filter((entry) => !isTaskScheduledForFutureDate(entry));
+}
+
+function getTaskScheduleChoices() {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Array.from({ length: TASK_SCHEDULE_MAX_DAYS_AHEAD }, (_, index) => {
+    const date = new Date(today);
+    date.setDate(today.getDate() + index + 1);
+    return {
+      date,
+      dateKey: getLocalDateKey(date),
+      offset: index + 1
+    };
+  });
+}
+
+function getTaskScheduleDateLabel(dateKey) {
+  const scheduledDateKey = normalizeTaskScheduleDateKey(dateKey);
+  if (!scheduledDateKey) return "Scheduled";
+  const todayKey = getLocalDateKey(new Date());
+  const today = new Date();
+  today.setHours(12, 0, 0, 0);
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const tomorrowKey = getLocalDateKey(tomorrow);
+  if (scheduledDateKey === todayKey) return "Today";
+  if (scheduledDateKey === tomorrowKey) return "Tomorrow";
+  const [year, month, day] = scheduledDateKey.split("-").map(Number);
+  const date = new Date(year, month - 1, day, 12);
+  return date.toLocaleDateString(undefined, { weekday: "long" });
+}
+
+function getVisibleTaskEntries() {
+  const todayKey = getTodayKey();
+  return taskEntries.filter((entry) => {
+    if (getTaskScheduledDateKey(entry)) return true;
+    const taskDateKey = dateToKey(entry?.time);
+    return taskDateKey === todayKey || !taskDateKey;
+  });
+}
+
+function scheduleTaskScheduleRollover() {
+  if (taskScheduleRolloverTimerId) clearTimeout(taskScheduleRolloverTimerId);
+  const now = new Date();
+  const nextMidnight = new Date(now);
+  nextMidnight.setHours(24, 0, 0, 100);
+  taskScheduleRolloverTimerId = setTimeout(() => {
+    renderTaskList();
+    updateInsights();
+    updateWellnessScore();
+    updateTaskLimitUI();
+    scheduleTaskScheduleRollover();
+  }, Math.max(1000, nextMidnight.getTime() - now.getTime()));
+}
+
+function renderTaskScheduleChoices(taskText) {
+  const modal = document.getElementById("taskScheduleModal");
+  const summary = document.getElementById("taskScheduleSummary");
+  const tomorrowDate = document.getElementById("taskScheduleTomorrowDate");
+  const followingLabel = document.getElementById("taskScheduleFollowingLabel");
+  const followingDate = document.getElementById("taskScheduleFollowingDate");
+  const choices = getTaskScheduleChoices();
+  if (!modal || choices.length !== TASK_SCHEDULE_MAX_DAYS_AHEAD) return false;
+
+  const [tomorrow, following] = choices;
+  const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+  if (summary) {
+    summary.textContent = `"${taskText}" will appear in light grey and stay out of today's task counts until its scheduled day.`;
+  }
+  if (tomorrowDate) tomorrowDate.textContent = dateFormat.format(tomorrow.date);
+  if (followingLabel) {
+    followingLabel.textContent = following.date.toLocaleDateString(undefined, { weekday: "long" });
+  }
+  if (followingDate) followingDate.textContent = dateFormat.format(following.date);
+  const options = modal.querySelectorAll('input[name="taskScheduleDate"]');
+  options.forEach((option, index) => {
+    option.value = choices[index].dateKey;
+    option.checked = index === 0;
+  });
+  return true;
+}
+
+function openTaskScheduleModal() {
+  if (taskSubmitting) return;
+  const taskText = String(task?.value || "").trim();
+  if (!taskText) {
+    showToast("Add a task first, then choose when to schedule it.");
+    task?.focus();
+    return;
+  }
+  const modal = document.getElementById("taskScheduleModal");
+  if (!modal || !renderTaskScheduleChoices(taskText)) return;
+  modal.style.display = "flex";
+  modal.setAttribute("aria-hidden", "false");
+  schedulePopupScrollLockSync();
+  modal.querySelector('input[name="taskScheduleDate"]')?.focus({ preventScroll: true });
+}
+
+function closeTaskScheduleModal(event) {
+  const modal = document.getElementById("taskScheduleModal");
+  if (!modal || (event && event.target !== modal)) return;
+  modal.style.display = "none";
+  modal.setAttribute("aria-hidden", "true");
+  schedulePopupScrollLockSync();
+  document.getElementById("taskScheduleBtn")?.focus({ preventScroll: true });
+}
+
+async function confirmTaskSchedule() {
+  const modal = document.getElementById("taskScheduleModal");
+  const selectedDateKey = normalizeTaskScheduleDateKey(
+    modal?.querySelector('input[name="taskScheduleDate"]:checked')?.value
+  );
+  const allowedDateKeys = new Set(getTaskScheduleChoices().map((choice) => choice.dateKey));
+  if (!selectedDateKey || !allowedDateKeys.has(selectedDateKey)) {
+    showToast("Choose one of the available days to schedule this task.");
+    return;
+  }
+  if (!String(task?.value || "").trim()) {
+    closeTaskScheduleModal();
+    showToast("Add a task first, then choose when to schedule it.");
+    task?.focus();
+    return;
+  }
+  closeTaskScheduleModal();
+  try {
+    await addTask({ scheduledDateKey: selectedDateKey });
+  } catch (err) {
+    notifyFirestoreError(err);
+  }
+}
+
+document.getElementById("taskScheduleModal")?.addEventListener("keydown", (event) => {
+  const modal = event.currentTarget;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeTaskScheduleModal();
+    return;
+  }
+  if (event.key !== "Tab") return;
+  const focusable = Array.from(modal.querySelectorAll('button:not(:disabled), input:not(:disabled)'))
+    .filter((element) => element.getClientRects().length > 0);
+  if (!focusable.length) return;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+});
+
 function getTaskSortTimestamp(entry) {
   const completedAtMs = toDateSafe(entry?.completedAt)?.getTime?.() || 0;
   const createdAtMs = toDateSafe(entry?.time)?.getTime?.() || 0;
@@ -25131,6 +25734,14 @@ function getTaskSortTimestamp(entry) {
 
 function sortTasksForDisplay(entries = []) {
   return [...entries].sort((a, b) => {
+    const aUpcoming = isTaskScheduledForFutureDate(a);
+    const bUpcoming = isTaskScheduledForFutureDate(b);
+    if (aUpcoming !== bUpcoming) return aUpcoming ? 1 : -1;
+    if (aUpcoming && bUpcoming) {
+      const dateDifference = String(getTaskScheduledDateKey(a) || "")
+        .localeCompare(String(getTaskScheduledDateKey(b) || ""));
+      if (dateDifference) return dateDifference;
+    }
     const aCompleted = !!a?.completed;
     const bCompleted = !!b?.completed;
     if (aCompleted !== bCompleted) return aCompleted ? 1 : -1;
@@ -25140,7 +25751,10 @@ function sortTasksForDisplay(entries = []) {
 
 function getTodayTaskEntries() {
   const todayKey = getTodayKey();
+  const localTodayKey = getLocalDateKey(new Date());
   return taskEntries.filter((entry) => {
+    const scheduledDateKey = getTaskScheduledDateKey(entry);
+    if (scheduledDateKey) return !!localTodayKey && scheduledDateKey <= localTodayKey;
     const taskDateKey = dateToKey(entry?.time);
     return taskDateKey === todayKey || !taskDateKey;
   });
@@ -25149,7 +25763,7 @@ function getTodayTaskEntries() {
 function renderTaskList() {
   if (!taskList) return;
   taskList.innerHTML = "";
-  const sortedTasks = sortTasksForDisplay(getTodayTaskEntries());
+  const sortedTasks = sortTasksForDisplay(getVisibleTaskEntries());
   if (!sortedTasks.length) {
     setEmptyState(taskList, "Your list is clear for now. Add a task whenever you are ready.");
     return;
@@ -25164,12 +25778,20 @@ function renderTask(entry, options = {}) {
   li.className = "item-row";
   li.dataset.taskId = String(entry.id || "");
   const isPending = String(entry.id || "").startsWith("pending-");
+  const scheduledDateKey = getTaskScheduledDateKey(entry);
+  const isUpcoming = isTaskScheduledForFutureDate(entry);
+  if (isUpcoming) li.classList.add("task-scheduled-upcoming");
   const span = document.createElement("span");
   span.className = "item-text";
-  span.textContent = entry.scheduleLabel
-    ? `${entry.text} · ${entry.scheduleLabel}`
-    : entry.text;
-  if (entry.scheduleLabel) span.title = `Scheduled for ${entry.scheduleLabel}`;
+  const scheduleLabels = [
+    entry.scheduleLabel,
+    scheduledDateKey ? getTaskScheduleDateLabel(scheduledDateKey) : ""
+  ].filter(Boolean);
+  const taskText = entry.text || "Task";
+  span.textContent = scheduleLabels.length
+    ? `${taskText} · ${scheduleLabels.join(" · ")}`
+    : taskText;
+  if (scheduleLabels.length) span.title = `Scheduled for ${scheduleLabels.join(", ")}`;
   if (entry.completed) span.classList.add("task-done");
 
   const actions = document.createElement("div");
@@ -25177,8 +25799,9 @@ function renderTask(entry, options = {}) {
 
   const toggleBtn = document.createElement("button");
   toggleBtn.textContent = entry.completed ? "✅" : "⬜";
-  toggleBtn.title = "Toggle complete";
-  toggleBtn.disabled = isPending;
+  toggleBtn.title = isUpcoming ? `Available ${getTaskScheduleDateLabel(scheduledDateKey)}` : "Toggle complete";
+  toggleBtn.setAttribute("aria-label", toggleBtn.title);
+  toggleBtn.disabled = isPending || isUpcoming;
   toggleBtn.onclick = async () => {
     const recoveryBonusEligible = !entry.completed && isBurnoutRecoveryBonusEligible();
     entry.completed = !entry.completed;
@@ -25220,13 +25843,21 @@ function renderTask(entry, options = {}) {
   editBtn.onclick = async () => {
     const newText = await appPrompt("Edit task", entry.text, { title: "Edit task" });
     if (!newText || !newText.trim()) return;
-    span.textContent = newText.trim();
+    const previousText = entry.text;
+    entry.text = newText.trim();
+    span.textContent = scheduleLabels.length
+      ? `${entry.text} · ${scheduleLabels.join(" · ")}`
+      : entry.text;
 
     const user = auth.currentUser;
     if (!user || !entry.id) return;
     try {
       await fsUpdateDoc(doc(db, "users", user.uid, "tasks", entry.id), { text: newText.trim() }, 'tasks');
     } catch (err) {
+      entry.text = previousText;
+      span.textContent = scheduleLabels.length
+        ? `${entry.text} · ${scheduleLabels.join(" · ")}`
+        : entry.text;
       notifyFirestoreError(err);
     }
   };
@@ -25287,11 +25918,14 @@ async function loadTasks(userId) {
         return bTime - aTime;
       });
     docs.forEach((entry) => {
+      const scheduledDateKey = normalizeTaskScheduleDateKey(entry.scheduledDateKey);
       const normalized = {
         ...entry,
+        ...(scheduledDateKey ? { scheduledDateKey } : {}),
         completed: !!entry.completed,
         completedAt: toDateSafe(entry.completedAt)
       };
+      if (!scheduledDateKey) delete normalized.scheduledDateKey;
       taskEntries.push(normalized);
     });
 
@@ -25311,6 +25945,7 @@ async function loadTasks(userId) {
     }
 
     renderTaskList();
+    scheduleTaskScheduleRollover();
     updateTaskLimitUI();
     updateInsights();
     updateWellnessScore();
@@ -25332,6 +25967,15 @@ async function addTask(options = {}){
   const t=task.value.trim();
   if(!t)return;
   const schedule = options?.schedule || null;
+  const requestedScheduleDateKey = options?.scheduledDateKey == null
+    ? null
+    : normalizeTaskScheduleDateKey(options.scheduledDateKey);
+  const allowedScheduleDateKeys = new Set(getTaskScheduleChoices().map((choice) => choice.dateKey));
+  if (options?.scheduledDateKey != null
+    && (!requestedScheduleDateKey || !allowedScheduleDateKeys.has(requestedScheduleDateKey))) {
+    showToast("Tasks can only be scheduled for one of the next two days.");
+    return;
+  }
 
   taskSubmitting = true;
   if (taskAddBtn) taskAddBtn.disabled = true;
@@ -25345,7 +25989,8 @@ async function addTask(options = {}){
       scheduledStartAtMs: schedule.startAtMs,
       scheduledEndAtMs: schedule.endAtMs,
       scheduleLabel: schedule.label
-    } : {})
+    } : {}),
+    ...(requestedScheduleDateKey ? { scheduledDateKey: requestedScheduleDateKey } : {})
   };
   const removeOptimisticTask = () => {
     const optimisticIndex = taskEntries.indexOf(optimisticTask);
@@ -25385,7 +26030,8 @@ async function addTask(options = {}){
           scheduledStartAtMs: schedule.startAtMs,
           scheduledEndAtMs: schedule.endAtMs,
           scheduleLabel: schedule.label
-        } : {})
+        } : {}),
+        ...(requestedScheduleDateKey ? { scheduledDateKey: requestedScheduleDateKey } : {})
       });
       taskSaved = true;
     } catch (err) {
@@ -25398,6 +26044,7 @@ async function addTask(options = {}){
 
     optimisticTask.id = ref.id;
     renderTaskList();
+    scheduleTaskScheduleRollover();
     const taskMsg = pickNonRepeatingVariant(AI_TASK_ADDED_POOL, 'task_added').replaceAll('{task}', t);
     showToast(taskMsg);
     updateInsights();
@@ -25454,9 +26101,11 @@ function getSpotifyPlaylistEmbedUrl(playlistId) {
 
 function updateSpotifyPlaylistUI() {
   const resetButton = document.getElementById("spotifyPlaylistResetBtn");
+  const saveButton = document.getElementById("spotifyPlaylistSaveBtn");
   const status = document.getElementById("spotifyPlaylistStatus");
   const isDefault = currentSpotifyPlaylistId === DEFAULT_SPOTIFY_PLAYLIST_ID;
   if (resetButton) resetButton.disabled = isDefault || spotifyPlaylistSaveInFlight;
+  if (saveButton) saveButton.disabled = spotifyPlaylistSaveInFlight;
   if (status) {
     status.textContent = spotifyPlaylistLoadMessage || (isDefault
       ? "Playing Mood Booster by Spotify."
@@ -25671,18 +26320,115 @@ async function resetSpotifyPlaylist() {
     return;
   }
 
-  const resetButton = document.getElementById("spotifyPlaylistResetBtn");
-  spotifyPlaylistLoadSequence += 1;
-  if (resetButton) resetButton.disabled = true;
+  const playlistToRestore = currentSpotifyPlaylistId;
+  const confirmed = await appConfirm(
+    "This replaces your custom playlist with Mood Booster by Spotify. You can undo the reset from the confirmation message.",
+    { title: "Reset custom playlist?", confirmText: "Reset playlist" }
+  );
+  if (!confirmed) return;
+  if (auth.currentUser?.uid !== user.uid) return;
+  if (spotifyPlaylistSaveInFlight || currentSpotifyPlaylistId !== playlistToRestore) {
+    showToast("Your playlist changed before it could be reset. Try again.");
+    return;
+  }
+
+  const write = beginSpotifyPlaylistWrite(user.uid);
   try {
-    await fsDeleteDoc(doc(db, "users", user.uid, "settings", "spotifyPlaylist"));
+    const playlistSettingRef = doc(db, "users", user.uid, "settings", "spotifyPlaylist");
+    await fsDeleteDoc(playlistSettingRef);
     if (auth.currentUser?.uid !== user.uid) return;
+    const resetSnapshot = await getDocFromServer(playlistSettingRef);
+    if (auth.currentUser?.uid !== user.uid) return;
+    if (resetSnapshot.exists()) throw new Error("Spotify playlist reset did not persist.");
     setSpotifyPlaylistId(DEFAULT_SPOTIFY_PLAYLIST_ID);
-    showToast("Your playlist was reset to Lumevine’s default.");
+    showToast("Your playlist was reset to Lumevine’s default.", {
+      duration: 8000,
+      actionLabel: "Undo",
+      onAction: () => {
+        void undoSpotifyPlaylistReset(user.uid, playlistToRestore);
+      }
+    });
   } catch (err) {
     structuredLog("error", "spotify.playlist.reset", err?.message || String(err), { userId: user.uid });
+    showToast("Your playlist could not be reset. Please try again.");
   } finally {
-    updateSpotifyPlaylistUI();
+    finishSpotifyPlaylistWrite(write);
+  }
+}
+
+function beginSpotifyPlaylistWrite(userId) {
+  let resolve;
+  const completion = new Promise((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  spotifyPlaylistSaveCompletion = completion;
+  spotifyPlaylistSaveUserId = userId;
+  spotifyPlaylistSaveInFlight = true;
+  spotifyPlaylistLoadSequence += 1;
+  updateSpotifyPlaylistUI();
+  return { completion, resolve };
+}
+
+function finishSpotifyPlaylistWrite(write) {
+  spotifyPlaylistSaveInFlight = false;
+  write.resolve();
+  if (spotifyPlaylistSaveCompletion === write.completion) {
+    spotifyPlaylistSaveCompletion = null;
+    spotifyPlaylistSaveUserId = "";
+  }
+  updateSpotifyPlaylistUI();
+}
+
+async function undoSpotifyPlaylistReset(userId, playlistId) {
+  const safePlaylistId = parseSpotifyPlaylistId(playlistId);
+  const user = auth.currentUser;
+  if (!user?.uid || user.uid !== userId) {
+    showToast("Sign in to the same account to undo this playlist reset.");
+    return;
+  }
+  if (!safePlaylistId || safePlaylistId === DEFAULT_SPOTIFY_PLAYLIST_ID) {
+    showToast("The previous playlist could not be restored.");
+    return;
+  }
+  if (spotifyPlaylistSaveInFlight || currentSpotifyPlaylistId !== DEFAULT_SPOTIFY_PLAYLIST_ID) {
+    showToast("Your playlist has changed since the reset, so Undo was not applied.");
+    return;
+  }
+
+  const write = beginSpotifyPlaylistWrite(userId);
+  try {
+    const playlistSettingRef = doc(db, "users", userId, "settings", "spotifyPlaylist");
+    const currentSnapshot = await getDocFromServer(playlistSettingRef);
+    if (auth.currentUser?.uid !== userId) return;
+    const currentSavedPlaylistId = currentSnapshot.exists()
+      ? parseSpotifyPlaylistId(currentSnapshot.data()?.playlistId)
+      : DEFAULT_SPOTIFY_PLAYLIST_ID;
+    if (currentSavedPlaylistId !== DEFAULT_SPOTIFY_PLAYLIST_ID) {
+      showToast("Your playlist changed on another device, so Undo was not applied.");
+      return;
+    }
+
+    await setDoc(playlistSettingRef, {
+      playlistId: safePlaylistId,
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+    if (auth.currentUser?.uid !== userId) return;
+    const restoredSnapshot = await getDocFromServer(playlistSettingRef);
+    if (auth.currentUser?.uid !== userId) return;
+    const restoredPlaylistId = restoredSnapshot.exists()
+      ? parseSpotifyPlaylistId(restoredSnapshot.data()?.playlistId)
+      : "";
+    if (restoredPlaylistId !== safePlaylistId) {
+      throw new Error("The previous Spotify playlist could not be confirmed.");
+    }
+    setSpotifyPlaylistLoadMessage("");
+    setSpotifyPlaylistId(restoredPlaylistId);
+    showToast("Your previous Spotify playlist was restored.");
+  } catch (err) {
+    structuredLog("error", "spotify.playlist.undo_reset", err?.message || String(err), { userId });
+    showToast("Your previous playlist could not be restored. Please try again.");
+  } finally {
+    finishSpotifyPlaylistWrite(write);
   }
 }
 
@@ -25727,12 +26473,19 @@ function renderMoodLog(entry, options = {}) {
 
   const moodLabel = document.createElement("span");
   const rawTime = entry.time?.toDate?.() ?? new Date(entry.time || getServerNowDate().getTime());
-  moodLabel.textContent = `${rawTime.toLocaleTimeString()} - ${getDisplayMoodLabel(entry.mood)}`;
+  const moodTime = rawTime.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  moodLabel.textContent = `${moodTime} - ${getDisplayMoodLabel(entry.mood)}`;
 
   const removeBtn = document.createElement("button");
   removeBtn.type = "button";
   removeBtn.className = "mood-remove remove-entry-btn";
-  removeBtn.textContent = "Remove";
+  const removeIcon = document.createElement("span");
+  removeIcon.className = "mood-remove-icon";
+  removeIcon.setAttribute("aria-hidden", "true");
+  removeIcon.textContent = "🗑️";
+  removeBtn.append(removeIcon);
+  removeBtn.setAttribute("aria-label", "Remove mood entry");
+  removeBtn.title = "Remove mood entry";
   removeBtn.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
@@ -25763,43 +26516,61 @@ function waitForMoodRowAnimation(row, animationName, durationMs) {
 
 async function deleteMoodLog(moodId) {
   const user = auth.currentUser;
-  if (!user || !moodId) return;
+  const safeMoodId = String(moodId || "").trim();
+  if (!user || !safeMoodId) return;
 
   const moodRow = Array.from(moodLogs?.querySelectorAll(".mood-item") || [])
-    .find((row) => row.dataset.moodId === String(moodId));
-  const moodIndex = moodEntryIds.indexOf(String(moodId));
-  const removedMood = moodIndex >= 0 ? moodHistory[moodIndex] : null;
-  const removedMoodDate = moodIndex >= 0 ? moodDates[moodIndex] : null;
-  moodRow?.remove();
-  if (moodIndex >= 0) {
-    moodEntryIds.splice(moodIndex, 1);
-    moodHistory.splice(moodIndex, 1);
-    moodDates.splice(moodIndex, 1);
+    .find((row) => row.dataset.moodId === safeMoodId);
+  const removeBtn = moodRow?.querySelector(".mood-remove");
+  if (removeBtn?.disabled) return;
+  if (removeBtn) {
+    removeBtn.disabled = true;
+    removeBtn.setAttribute("aria-label", "Removing mood entry");
+    removeBtn.title = "Removing mood entry";
   }
-  const removalAnimation = moodRow
-    ? (() => {
-      moodRow.classList.add("mood-item-removing");
-      return waitForMoodRowAnimation(moodRow, "mood-item-removing", 180);
-    })()
-    : Promise.resolve();
-  await removalAnimation;
-  moodRow?.remove();
-  if (!moodLogs?.querySelector(".mood-item")) {
-    setEmptyState(moodLogs, getRandomEmptyMessage("mood", "No mood logs yet — one check-in is enough to start."));
-  }
-  updateMoodLimitUI();
-  updateInsights();
-  updateDashboardFocus();
+  moodRow?.classList.add("mood-item-deleting");
+  moodLoadSequence += 1;
 
   try {
-    await fsDeleteDoc(doc(db, "users", user.uid, "moods", moodId));
-  } catch (err) {
-    if (moodIndex >= 0) {
-      moodEntryIds.splice(moodIndex, 0, String(moodId));
-      moodHistory.splice(moodIndex, 0, removedMood);
-      moodDates.splice(moodIndex, 0, removedMoodDate);
+    const moodRef = doc(db, "users", user.uid, "moods", safeMoodId);
+    await fsDeleteDoc(moodRef);
+    const deletedSnapshot = await getDocFromServer(moodRef);
+    if (deletedSnapshot.exists()) {
+      throw new Error("Mood entry deletion could not be confirmed.");
     }
-    await loadMoods(user.uid).catch(() => {});
+    if (auth.currentUser?.uid !== user.uid) return;
+
+    moodLoadSequence += 1;
+    const moodIndex = moodEntryIds.indexOf(safeMoodId);
+    if (moodIndex >= 0) {
+      moodEntryIds.splice(moodIndex, 1);
+      moodHistory.splice(moodIndex, 1);
+      moodDates.splice(moodIndex, 1);
+    }
+    const removalAnimation = moodRow
+      ? (() => {
+        moodRow.classList.remove("mood-item-deleting");
+        moodRow.classList.add("mood-item-removing");
+        return waitForMoodRowAnimation(moodRow, "mood-item-removing", 180);
+      })()
+      : Promise.resolve();
+    await removalAnimation;
+    moodRow?.remove();
+    if (!moodLogs?.querySelector(".mood-item")) {
+      setEmptyState(moodLogs, getRandomEmptyMessage("mood", "No mood logs yet — one check-in is enough to start."));
+    }
+    updateMoodLimitUI();
+    updateInsights();
+    updateDashboardFocus();
+  } catch (err) {
+    if (moodRow) {
+      moodRow.classList.remove("mood-item-deleting");
+      if (removeBtn) {
+        removeBtn.disabled = false;
+        removeBtn.setAttribute("aria-label", "Remove mood entry");
+        removeBtn.title = "Remove mood entry";
+      }
+    }
     notifyFirestoreError(err);
   }
 }
@@ -25815,7 +26586,7 @@ async function loadMoods(userId) {
     const snapshot = await getDocs(collection(db, "users", userId, "moods"));
     if (loadSequence !== moodLoadSequence || !isActiveDataLoadUser(userId)) return;
     const docs = snapshot.docs
-      .map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }))
+      .map((docSnap) => ({ ...docSnap.data(), id: docSnap.id }))
       .sort((a, b) => {
         const aTime = a.time?.toMillis?.() ?? new Date(a.time || 0).getTime();
         const bTime = b.time?.toMillis?.() ?? new Date(b.time || 0).getTime();
@@ -26862,553 +27633,144 @@ async function clearBedtimeData() {
   }
 }
 
-// Time Mirror
-const TIME_MIRROR_ACTION_LIBRARY = {
-  studying: {
-    keywords: ["study", "studying", "exam", "test", "revision", "assignment", "course", "learn"],
-    nextMoves: [
-      "Open your notes and run a 20-minute focused study sprint on one chapter.",
-      "Pick one weak topic and solve 5 questions without switching tabs.",
-      "Set a 25-minute timer and revise only high-yield concepts.",
-      "Write a one-page summary from memory, then check gaps.",
-      "Do one timed mini-test now and review errors immediately.",
-      "Start with the hardest topic for 15 minutes while energy is fresh.",
-      "Use active recall for one unit before reading anything new.",
-      "Solve 3 past-paper questions and mark where you got stuck.",
-      "Create flashcards for one topic and test yourself right away.",
-      "Pick one objective and complete it in a single deep-work block.",
-      "Do one concept drill and explain it out loud in simple words.",
-      "Review one chapter, then close with a 5-minute self-quiz.",
-      "Start a distraction-free session and finish one sub-topic fully.",
-      "Use a 15-5 cycle: 15 min study, 5 min recap, repeat twice.",
-      "Begin with one micro-goal: complete one topic map now."
-    ],
-    plans: [
-      "Run 2 focused sprints today, then do a short recall test before sleep.",
-      "Complete one topic now, one topic later, and one quick revision at night.",
-      "Use three blocks: learn, practice, then test yourself.",
-      "Finish one high-priority chapter today and schedule the next at a fixed time.",
-      "Do practice first, theory second, and error correction third.",
-      "Close today by listing top 3 weak areas for tomorrow.",
-      "Use timed questions in block 2 and error logging in block 3.",
-      "Protect one no-phone study block each half of the day.",
-      "Complete one chapter and one review cycle before day-end.",
-      "End with active recall and a mini confidence check.",
-      "Run concept -> questions -> correction loop today.",
-      "Stack one deep session now and one light revision later.",
-      "Build consistency with same-hour study anchors for 3 days.",
-      "Use a visible checklist and mark wins after each sprint.",
-      "Do one focused session now, then one short recap tonight."
-    ],
-    wins: [
-      "your retention improves and revision pressure drops quickly",
-      "your recall speed rises and exam anxiety reduces",
-      "you feel more prepared and mentally organized",
-      "you gain clarity on weak areas and momentum builds",
-      "your confidence increases because progress becomes visible",
-      "you reduce last-minute panic and improve control",
-      "concept clarity improves and confusion drops",
-      "your study rhythm stabilizes and focus improves",
-      "you feel calmer because you have a concrete plan",
-      "your learning compounds and review becomes faster",
-      "you cut cognitive overload and improve execution",
-      "you convert effort into measurable progress",
-      "you feel more in control of deadlines",
-      "your consistency improves and stress declines",
-      "you build a stronger 72-hour learning streak"
-    ],
-    delayCosts: [
-      "revision pressure increases and memory decay accelerates",
-      "you carry uncertainty into tomorrow and feel heavier",
-      "last-minute cramming risk rises",
-      "weak topics stay unresolved and confidence drops",
-      "the task feels bigger and harder to start later",
-      "anxiety builds because the syllabus remains vague",
-      "you lose momentum and decision fatigue increases",
-      "tomorrow starts with backlog instead of clarity",
-      "focus quality drops as urgency rises",
-      "you push important work into a stressful window",
-      "mental load accumulates and calm decreases",
-      "you risk inconsistent preparation",
-      "the same topic will take longer tomorrow",
-      "you reduce your recovery time before deadlines",
-      "progress stalls and pressure compounds"
-    ]
-  },
-  reading: {
-    keywords: ["read", "reading", "book", "novel", "chapter", "article"],
-    nextMoves: [
-      "Read one chapter with zero notifications for 20 minutes.",
-      "Start a 15-minute reading sprint and mark 3 key ideas.",
-      "Read 5 pages now and write a 2-line takeaway.",
-      "Open the book and complete one focused section immediately.",
-      "Set a short timer and read with full attention.",
-      "Read one chapter and summarize the core message.",
-      "Read for 20 minutes, then note one practical insight.",
-      "Finish one section before touching your phone.",
-      "Start with one page and continue until timer ends.",
-      "Read one dense paragraph slowly and extract the main point.",
-      "Read now in a quiet spot for one distraction-free block.",
-      "Read one chunk and highlight only what matters.",
-      "Use a pen and annotate as you read for retention.",
-      "Do one focused reading block before any multitasking.",
-      "Begin with one clear target: finish this section now."
-    ],
-    plans: [
-      "Read one block now and one lighter block tonight.",
-      "Pair reading with a short summary after each section.",
-      "Use two timed reading sessions with quick recaps.",
-      "Finish one chapter today and queue the next for tomorrow.",
-      "Read, reflect, and extract one actionable idea each session.",
-      "Run a morning reading block and an evening review block.",
-      "Track page targets and close with 3 takeaway bullets.",
-      "Use one deep reading session and one skim/review session.",
-      "Break content into sections and complete one at a time.",
-      "Do reading first, then write a short reflection.",
-      "Keep sessions short but daily for compounding retention.",
-      "Anchor reading to the same time for 3 days.",
-      "Use a visible reading goal and tick it off today.",
-      "Complete one section now and one before sleep.",
-      "Read with intent: question -> read -> summarize loop."
-    ],
-    wins: [
-      "your focus deepens and mental noise reduces",
-      "your knowledge compounds and clarity improves",
-      "you feel calmer and more mentally organized",
-      "your retention improves with structured reading",
-      "you build consistency and confidence quickly",
-      "you reduce scattered attention and increase control",
-      "your comprehension improves with each block",
-      "you feel productive without burnout",
-      "your concentration window expands",
-      "you turn reading into visible progress",
-      "your recall improves for key ideas",
-      "you feel less overwhelmed by large material",
-      "you strengthen disciplined focus",
-      "you gain momentum with low-friction progress",
-      "you build a strong learning rhythm"
-    ],
-    delayCosts: [
-      "focus gets fragmented and progress becomes inconsistent",
-      "mental clutter stays high and clarity drops",
-      "the material feels heavier later",
-      "retention weakens without timely repetition",
-      "you lose momentum and confidence dips",
-      "information overload increases",
-      "you push reading into low-energy hours",
-      "your attention stays reactive instead of intentional",
-      "you postpone a low-friction win",
-      "learning quality drops with rushed sessions",
-      "your progress feels vague and untracked",
-      "the chapter backlog grows",
-      "you increase decision fatigue",
-      "consistency breaks and restart cost rises",
-      "you miss easy compounding gains"
-    ]
-  },
-  dancing: {
-    keywords: ["dance", "dancing", "choreo", "choreography"],
-    nextMoves: [
-      "Play one track and rehearse your first sequence for 15 minutes.",
-      "Warm up for 5 minutes, then repeat one combo until smooth.",
-      "Run one full song and focus only on timing.",
-      "Practice footwork slowly, then increase speed gradually.",
-      "Do mirror practice for one routine segment now.",
-      "Start with a short mobility warm-up and one repetition loop.",
-      "Film one take and review only one improvement point.",
-      "Practice transitions between two moves repeatedly.",
-      "Run one controlled practice block with no phone breaks.",
-      "Start with rhythm drills for 10 minutes, then one combo.",
-      "Do one expressive run focused on posture and flow.",
-      "Rehearse your hardest 20-second segment first.",
-      "Practice one section at half speed for cleaner control.",
-      "Do one confidence run from start to finish.",
-      "Begin now with one repeatable mini routine."
-    ],
-    plans: [
-      "Today: warm-up, technique block, then one full run.",
-      "Practice one segment now and one later with fresh energy.",
-      "Use record-review-adjust cycle across two short sessions.",
-      "Split your routine into 3 chunks and master one today.",
-      "Focus on timing first, style second, stamina third.",
-      "Run one technical set and one performance set today.",
-      "Lock rehearsal time and prep music playlist in advance.",
-      "Use short repeats with hydration breaks.",
-      "Practice one anchor move and build outward.",
-      "Complete one clean take by day-end.",
-      "Train transitions and ending pose in final block.",
-      "Use a fixed 20-minute routine for 3 days.",
-      "Do one filmed take each day for visible progress.",
-      "Pair practice with recovery stretch to reduce fatigue.",
-      "Close each session with one confidence run-through."
-    ],
-    wins: [
-      "your body confidence rises and stress drops",
-      "your rhythm and coordination improve quickly",
-      "you feel energized and mentally lighter",
-      "your movement becomes cleaner and more controlled",
-      "you gain confidence through visible progress",
-      "your consistency improves with short rehearsals",
-      "you build flow and reduce hesitation",
-      "your endurance improves session by session",
-      "you feel more expressive and focused",
-      "you improve timing and execution clarity",
-      "you get faster at transitions",
-      "you reduce performance anxiety with repetition",
-      "you improve posture and movement quality",
-      "you build a strong practice rhythm",
-      "you create a clear 72-hour momentum arc"
-    ],
-    delayCosts: [
-      "timing confidence fades and restarts feel harder",
-      "muscle memory weakens between sessions",
-      "you lose momentum and feel less sharp",
-      "the routine feels less familiar tomorrow",
-      "hesitation increases during transitions",
-      "confidence dips from inconsistency",
-      "practice quality falls under time pressure",
-      "small mistakes become sticky",
-      "you postpone easy rhythm gains",
-      "energy stays restless without structured movement",
-      "execution becomes less fluid",
-      "you reduce compounding progress",
-      "performance readiness drops",
-      "your warm-up discipline weakens",
-      "recovery and consistency both slip"
-    ]
-  },
-  singing: {
-    keywords: ["sing", "singing", "vocal", "song practice", "voice"],
-    nextMoves: [
-      "Do a 5-minute vocal warm-up, then rehearse one verse.",
-      "Practice one song section with controlled breathing.",
-      "Run scales for 10 minutes, then one focused take.",
-      "Record one short vocal take and review one fix.",
-      "Practice pitch on one tricky line repeatedly.",
-      "Warm up gently and sing one song at medium intensity.",
-      "Focus on diction and breath support for one segment.",
-      "Do one rhythm-focused rehearsal now.",
-      "Sing one section slowly, then at performance speed.",
-      "Train one chorus part until stable and clean.",
-      "Run one no-break session for 15 minutes.",
-      "Start with humming + resonance, then one verse.",
-      "Work one high-note passage with safe control.",
-      "Practice one expressive take with relaxed shoulders.",
-      "Begin now with one vocal drill and one song pass."
-    ],
-    plans: [
-      "Warm-up, technique, then one performance take today.",
-      "Use two sessions: technical work first, musicality later.",
-      "Practice one verse now and chorus in the evening.",
-      "Record daily and track one improvement point each time.",
-      "Run breath control drills before every song attempt.",
-      "Use short focused blocks to protect vocal quality.",
-      "Do pitch control first and expression second.",
-      "Close with one comfortable full-song run.",
-      "Train one difficult section until consistent.",
-      "Hydrate between sets and keep intensity sustainable.",
-      "Build 3-day consistency with fixed practice windows.",
-      "Use replay review to tighten one specific issue.",
-      "Alternate technical and creative sessions.",
-      "Do one clean take by end of day.",
-      "Stack one micro-win each session for confidence."
-    ],
-    wins: [
-      "your vocal control improves and confidence rises",
-      "your pitch stability and breath support get stronger",
-      "you feel calmer and more expressive",
-      "your consistency improves with short blocks",
-      "you gain confidence through measurable takes",
-      "your voice feels more reliable over sessions",
-      "you reduce strain with better technique",
-      "you build performance readiness steadily",
-      "your timing and phrasing improve quickly",
-      "you feel more in control of difficult passages",
-      "you improve clarity and tone quality",
-      "you convert practice into visible progress",
-      "you reduce anxiety through repetition",
-      "you build a healthier vocal routine",
-      "you create strong 72-hour momentum"
-    ],
-    delayCosts: [
-      "vocal confidence drops and restarting feels harder",
-      "technique consistency weakens",
-      "pitch control becomes less stable",
-      "you postpone confidence-building reps",
-      "performance anxiety stays high",
-      "your progress signal becomes unclear",
-      "you lose rhythm in your routine",
-      "difficult sections stay unresolved",
-      "you increase pressure for tomorrow",
-      "warm-up discipline falls off",
-      "you reduce quality practice volume",
-      "momentum stalls",
-      "your tone and breath control regress slightly",
-      "consistency gap widens",
-      "training becomes more stop-start"
-    ]
-  },
-  coding: {
-    keywords: ["code", "coding", "debug", "bug", "feature", "programming", "build app", "development"],
-    nextMoves: [
-      "Open the project and ship one small bug fix in a 25-minute block.",
-      "Define one ticket-sized task and implement only that now.",
-      "Reproduce one bug, write the fix, and verify once.",
-      "Build one small feature slice end-to-end this session.",
-      "Start with the highest-impact TODO and close it fully.",
-      "Run one focused coding sprint with notifications off.",
-      "Write a minimal implementation, then refine once.",
-      "Pick one failing behavior and resolve it before context switching.",
-      "Set a timer and complete one pull-request-sized change.",
-      "Implement one clear acceptance criterion now.",
-      "Do one cleanup pass only after shipping one result.",
-      "Open the file and complete one concrete edit now.",
-      "Fix one blocker first, then continue feature flow.",
-      "Complete one unit of work you can demo today.",
-      "Start coding immediately on the smallest valuable step."
-    ],
-    plans: [
-      "Run one build-fix cycle now, then one polish cycle later.",
-      "Complete one vertical slice today and queue the next for tomorrow.",
-      "Use implement -> test -> verify loop in two sessions.",
-      "Ship one visible change before day-end, then document next step.",
-      "Do high-impact fix first, then incremental enhancement.",
-      "Use two deep-work blocks and one short review block.",
-      "Finish one PR-worthy change and prepare next ticket.",
-      "Close one bug and one follow-up improvement today.",
-      "Keep scope strict: one target outcome per session.",
-      "Do code first, cleanup second, extras last.",
-      "Use a same-hour coding anchor for 3 days.",
-      "End each session with one-line next action.",
-      "Ship small and daily for stronger momentum.",
-      "Track one completed commit-level outcome today.",
-      "Focus on done-quality, not perfect-quality."
-    ],
-    wins: [
-      "your execution confidence increases and backlog stress drops",
-      "you get measurable progress and clearer technical direction",
-      "you reduce context switching and improve focus quality",
-      "you feel more in control through visible shipping",
-      "your coding momentum stabilizes quickly",
-      "you resolve blockers faster with tighter scope",
-      "your productivity improves with shorter cycles",
-      "you lower mental clutter by finishing one thing",
-      "you build confidence with each closed task",
-      "you improve delivery reliability",
-      "you turn ambiguity into concrete output",
-      "you reduce procrastination through quick starts",
-      "you create a stronger 72-hour execution streak",
-      "you gain clarity by shipping incrementally",
-      "you feel calmer because progress is visible"
-    ],
-    delayCosts: [
-      "technical backlog pressure grows",
-      "context decay makes restart harder",
-      "the bug/feature feels heavier tomorrow",
-      "you lose momentum and confidence dips",
-      "priority confusion increases",
-      "delivery stress rises near deadlines",
-      "you postpone easy wins and compound friction",
-      "task-switching overhead increases",
-      "progress visibility drops",
-      "unresolved blockers steal focus",
-      "execution confidence weakens",
-      "you risk reactive instead of planned work",
-      "the same fix takes longer later",
-      "mental load accumulates",
-      "consistency breaks and recovery cost rises"
-    ]
-  },
-  writing: {
-    keywords: ["write", "writing", "essay", "draft", "article", "blog", "journal", "script"],
-    nextMoves: [
-      "Write one rough draft section for 20 minutes without editing.",
-      "Start with one paragraph and finish the core idea now.",
-      "Set a timer and write continuously for one focused block.",
-      "Draft the intro and one key body point immediately.",
-      "Write one clear outline and complete the first section.",
-      "Produce one messy draft now, polish later.",
-      "Write one page on the main argument without stopping.",
-      "Start with bullet points, then expand one section.",
-      "Complete one paragraph with evidence and conclusion.",
-      "Open the doc and finish one subsection now.",
-      "Write one concrete example to unlock momentum.",
-      "Draft first, edit second: start with 15 minutes writing.",
-      "Do one no-backspace writing sprint now.",
-      "Write the hardest part first while focus is fresh.",
-      "Begin with one sentence and build one full block."
-    ],
-    plans: [
-      "Draft now, revise later, and finalize one section tonight.",
-      "Split work into outline, draft, and edit blocks.",
-      "Complete one section this session and one in the evening.",
-      "Use two drafting sprints and one editing sprint.",
-      "Finish structure today, refinement tomorrow.",
-      "Write first version fast, then improve clarity.",
-      "Set a fixed writing window for 3 days.",
-      "Close each session with a ready-to-start next sentence.",
-      "Run idea dump -> organize -> tighten loop.",
-      "Complete one visible written output before day-end.",
-      "Use short breaks to preserve writing quality.",
-      "Draft one section and review for clarity once.",
-      "Aim for consistency over perfection today.",
-      "Do one clean revision pass after drafting.",
-      "Ship one finished section and lock tomorrow's target."
-    ],
-    wins: [
-      "your clarity improves and blank-page anxiety drops",
-      "you gain momentum through visible word output",
-      "your ideas organize faster and stress lowers",
-      "you feel more in control of deadlines",
-      "your writing confidence rises with each section",
-      "you reduce overthinking by drafting first",
-      "you improve flow and structure quickly",
-      "you create measurable progress in one session",
-      "you strengthen consistency with low-friction starts",
-      "your mental load drops as draft quality improves",
-      "you convert ideas into concrete output",
-      "you maintain calmer execution with short sprints",
-      "you build a reliable 72-hour writing rhythm",
-      "you reduce perfection paralysis",
-      "you improve completion rate and focus"
-    ],
-    delayCosts: [
-      "blank-page pressure increases",
-      "deadline anxiety builds",
-      "ideas stay scattered and harder to structure",
-      "starting friction rises tomorrow",
-      "you lose momentum and confidence dips",
-      "editing load grows because drafting is delayed",
-      "writing quality drops under rushed conditions",
-      "you postpone an easy consistency win",
-      "mental clutter remains high",
-      "you risk reactive last-minute output",
-      "progress visibility disappears",
-      "task feels heavier with time",
-      "focus weakens from repeated postponement",
-      "you reduce recovery time before deadlines",
-      "consistency breaks and restart cost rises"
-    ]
-  }
-};
+// Quotes
+const focusSprintTaskInput = document.getElementById("focusSprintTask");
+const focusSprintDurationSelect = document.getElementById("focusSprintDuration");
+const focusSprintClock = document.getElementById("focusSprintClock");
+const focusSprintProgress = document.getElementById("focusSprintProgress");
+const focusSprintProgressFill = document.getElementById("focusSprintProgressFill");
+const focusSprintStatus = document.getElementById("focusSprintStatus");
+const focusSprintStartBtn = document.getElementById("focusSprintStartBtn");
+const focusSprintPauseBtn = document.getElementById("focusSprintPauseBtn");
+const focusSprintEndBtn = document.getElementById("focusSprintEndBtn");
+const FOCUS_SPRINT_DURATION_OPTIONS = new Set([5, 10, 15, 25]);
+let focusSprintDurationMs = 10 * 60 * 1000;
+let focusSprintRemainingMs = focusSprintDurationMs;
+let focusSprintEndsAt = 0;
+let focusSprintTimerId = null;
+let focusSprintState = "idle";
 
-function getTimeMirrorActionKey(goalTextLower = "") {
-  const text = String(goalTextLower || "");
-  const keys = Object.keys(TIME_MIRROR_ACTION_LIBRARY);
-  for (let index = 0; index < keys.length; index += 1) {
-    const key = keys[index];
-    const config = TIME_MIRROR_ACTION_LIBRARY[key] || {};
-    const keywords = Array.isArray(config.keywords) ? config.keywords : [];
-    if (keywords.some((keyword) => new RegExp(`\\b${keyword.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&")}\\b`, "i").test(text))) {
-      return key;
+function getFocusSprintMinutes() {
+  const minutes = Number(focusSprintDurationSelect?.value);
+  return FOCUS_SPRINT_DURATION_OPTIONS.has(minutes) ? minutes : 10;
+}
+
+function formatFocusSprintTime(milliseconds) {
+  const totalSeconds = Math.max(0, Math.ceil(milliseconds / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+function renderFocusSprint() {
+  if (!focusSprintClock) return;
+  const totalMs = Math.max(1, focusSprintDurationMs);
+  const remainingMs = Math.min(totalMs, Math.max(0, focusSprintRemainingMs));
+  const progress = Math.round(((totalMs - remainingMs) / totalMs) * 100);
+  const minutes = Math.floor(remainingMs / 60000);
+  const seconds = Math.floor((remainingMs % 60000) / 1000);
+  focusSprintClock.textContent = formatFocusSprintTime(remainingMs);
+  focusSprintClock.setAttribute("aria-label", `${minutes} minutes ${seconds} seconds remaining`);
+  if (focusSprintProgress) focusSprintProgress.setAttribute("aria-valuenow", String(progress));
+  if (focusSprintProgressFill) focusSprintProgressFill.style.width = `${progress}%`;
+
+  const isActive = focusSprintState === "running" || focusSprintState === "paused";
+  if (focusSprintDurationSelect) focusSprintDurationSelect.disabled = isActive;
+  if (focusSprintTaskInput) focusSprintTaskInput.disabled = isActive;
+  if (focusSprintStartBtn) {
+    focusSprintStartBtn.hidden = isActive;
+    focusSprintStartBtn.textContent = focusSprintState === "complete"
+      ? "Start another sprint"
+      : `Start ${getFocusSprintMinutes()}-minute sprint`;
+  }
+  if (focusSprintPauseBtn) {
+    focusSprintPauseBtn.hidden = !isActive;
+    focusSprintPauseBtn.textContent = focusSprintState === "paused" ? "Resume" : "Pause";
+  }
+  if (focusSprintEndBtn) focusSprintEndBtn.hidden = !isActive;
+}
+
+function stopFocusSprintTimer() {
+  if (focusSprintTimerId !== null) {
+    clearInterval(focusSprintTimerId);
+    focusSprintTimerId = null;
+  }
+}
+
+function updateFocusSprintTimer() {
+  if (focusSprintState !== "running") return;
+  focusSprintRemainingMs = Math.max(0, focusSprintEndsAt - Date.now());
+  if (focusSprintRemainingMs <= 0) {
+    stopFocusSprintTimer();
+    focusSprintState = "complete";
+    if (focusSprintStatus) focusSprintStatus.textContent = "Sprint complete. Take a breath and notice what you did.";
+  }
+  renderFocusSprint();
+}
+
+function startFocusSprint() {
+  if (focusSprintState === "running" || focusSprintState === "paused") return;
+  const minutes = getFocusSprintMinutes();
+  focusSprintDurationMs = minutes * 60 * 1000;
+  focusSprintRemainingMs = focusSprintDurationMs;
+  focusSprintEndsAt = Date.now() + focusSprintRemainingMs;
+  focusSprintState = "running";
+  stopFocusSprintTimer();
+  focusSprintTimerId = setInterval(updateFocusSprintTimer, 1000);
+  const task = String(focusSprintTaskInput?.value || "").trim();
+  if (focusSprintStatus) {
+    focusSprintStatus.textContent = task
+      ? `A ${minutes}-minute block for “${task}”. Pause or stop whenever you need.`
+      : `Your ${minutes}-minute sprint is underway. Pause or stop whenever you need.`;
+  }
+  renderFocusSprint();
+}
+
+function toggleFocusSprintPause() {
+  if (focusSprintState === "running") {
+    focusSprintRemainingMs = Math.max(0, focusSprintEndsAt - Date.now());
+    stopFocusSprintTimer();
+    focusSprintState = "paused";
+    if (focusSprintStatus) focusSprintStatus.textContent = "Paused. Resume whenever you feel ready.";
+  } else if (focusSprintState === "paused") {
+    if (focusSprintRemainingMs <= 0) {
+      focusSprintState = "complete";
+      if (focusSprintStatus) focusSprintStatus.textContent = "Sprint complete. Take a breath and notice what you did.";
+    } else {
+      focusSprintEndsAt = Date.now() + focusSprintRemainingMs;
+      focusSprintState = "running";
+      focusSprintTimerId = setInterval(updateFocusSprintTimer, 1000);
+      if (focusSprintStatus) focusSprintStatus.textContent = "Back to your focus sprint. Pause or stop whenever you need.";
     }
   }
-  return "";
+  renderFocusSprint();
 }
 
-function getTimeMirrorActionLine(actionKey, bucket, fallback, variantSuffix = "") {
-  const config = TIME_MIRROR_ACTION_LIBRARY[actionKey] || {};
-  const options = Array.isArray(config[bucket]) ? config[bucket] : [];
-  if (!options.length) return fallback;
-  const key = `time_mirror_${actionKey}_${bucket}${variantSuffix ? `_${variantSuffix}` : ""}`;
-  return pickNonRepeatingVariant(options, key) || fallback;
+function endFocusSprint() {
+  if (focusSprintState !== "running" && focusSprintState !== "paused") return;
+  stopFocusSprintTimer();
+  focusSprintState = "idle";
+  focusSprintDurationMs = getFocusSprintMinutes() * 60 * 1000;
+  focusSprintRemainingMs = focusSprintDurationMs;
+  if (focusSprintStatus) focusSprintStatus.textContent = "Sprint ended. You can change the time block and start again whenever you like.";
+  renderFocusSprint();
 }
 
-function timeTraveller() {
-  const goalText = futureTask.value.trim();
-  if (!goalText) {
-    showToast("Add something you would like to reflect on.");
-    return;
-  }
+focusSprintDurationSelect?.addEventListener("change", () => {
+  focusSprintState = "idle";
+  focusSprintDurationMs = getFocusSprintMinutes() * 60 * 1000;
+  focusSprintRemainingMs = focusSprintDurationMs;
+  if (focusSprintStatus) focusSprintStatus.textContent = "Choose one small thing, then start when you feel ready.";
+  renderFocusSprint();
+});
+focusSprintStartBtn?.addEventListener("click", startFocusSprint);
+focusSprintPauseBtn?.addEventListener("click", toggleFocusSprintPause);
+focusSprintEndBtn?.addEventListener("click", endFocusSprint);
+document.addEventListener("visibilitychange", () => {
+  if (focusSprintState === "running") updateFocusSprintTimer();
+});
+renderFocusSprint();
 
-  const snapshot = getWellnessSnapshot();
-  const lower = goalText.toLowerCase();
-  const timeline = parseTimelineFromInput(goalText);
-  const moodMeta = getMoodStateMeta(snapshot.moodToday);
-  const behaviorPatterns = getBehaviorPatternMemory(35);
-
-  const goalType =
-    /study|exam|learn|course|revision|assignment/.test(lower) ? "learning" :
-    /workout|gym|run|fitness|exercise|walk/.test(lower) ? "fitness" :
-    /project|build|launch|startup|business|client|career/.test(lower) ? "career" :
-    /sleep|rest|bed|wake/.test(lower) ? "recovery" :
-    /water|hydrate|hydration/.test(lower) ? "hydration" :
-    "general";
-
-  const blockerTag =
-    /procrastinat|delay|later|tomorrow/.test(lower) ? "delay" :
-    /overwhelm|stuck|confused|unclear/.test(lower) ? "clarity" :
-    /anxious|stress|nervous|fear/.test(lower) ? "anxiety" :
-    /tired|drained|exhaust|sleepy/.test(lower) ? "fatigue" :
-    "none";
-
-  const urgency = (() => {
-    if (!timeline?.minutes) return "normal";
-    if (timeline.minutes <= 24 * 60) return "high";
-    if (timeline.minutes <= 3 * 24 * 60) return "medium";
-    return "normal";
-  })();
-
-  const urgencyStep =
-    urgency === "high" ? "If this has a deadline soon, one small step today may help you move it forward; pause when you need to." :
-    urgency === "medium" ? "If useful, set aside a little time to make the next step clearer." :
-    "You can return to this goal in small steps, at a pace that works for you.";
-
-  const suggestionEmotion = blockerTag === "anxiety"
-    ? "anxious"
-    : blockerTag === "fatigue"
-      ? "tired"
-      : "";
-  const suggestionTopic = goalType === "fitness"
-    ? "movement"
-    : goalType === "recovery"
-      ? "sleep"
-      : goalType === "hydration"
-        ? "hydration"
-        : "productivity";
-  const taskCount = Number(snapshot.pendingTasks) || 0;
-  const nextSuggestion = suggestionTopic === "hydration"
-    ? {
-        action: "Treat this as a personal tracking intention, not a medical target. Follow thirst and any fluid guidance from your healthcare professional.",
-      prompt: "Lumevine cannot determine how much fluid is right for you."
-      }
-    : getEvidenceBasedWellbeingSuggestions({
-        moodLabel: moodMeta.label,
-        moodLogged: moodMeta.logged,
-        emotion: suggestionEmotion,
-        pendingTasks: taskCount,
-        topic: suggestionEmotion ? "" : suggestionTopic
-      })[0];
-  const readinessHint = [
-    moodMeta.logged ? `Mood check-in: ${moodMeta.label}` : "",
-    taskCount > 0 ? `${taskCount} open task${taskCount === 1 ? "" : "s"}` : ""
-  ].filter(Boolean).join(" · ") || "This suggestion is based on the goal you entered, not a health assessment.";
-
-  const horizonLabel = timeline?.label || "next 24 hours";
-  const moodRiskLine = moodMeta.logged && moodMeta.score <= 1
-    ? "You logged a lower-mood check-in; choose a pace that feels kind to you."
-    : "Choose a pace that feels comfortable for you.";
-
-  const patternNote = Array.isArray(behaviorPatterns?.summaryLines) && behaviorPatterns.summaryLines.length
-    ? behaviorPatterns.summaryLines[0]
-    : "Your recent patterns are still taking shape.";
-  timeMirror.innerHTML = `
-    <p>✨ <b>A possible direction for "${escapeHtml(goalText)}"</b><br>
-    Over ${escapeHtml(horizonLabel)}, you could start with one small step. ${moodRiskLine}</p>
-    <p>⏳ <b>If you pause for now</b><br>
-    That is okay—you can return to this goal whenever you feel ready.</p>
-    <p>🧭 <b>One small next step, if you want one</b><br>${escapeHtml(nextSuggestion.action)}<br>${escapeHtml(urgencyStep)}<br><small>${escapeHtml(nextSuggestion.prompt || "")}</small></p>
-    <p>📈 <b>Afterward</b><br>Notice whether that approach fit. Continue, adjust it, or stop based on what you need.</p>
-    <p>🧠 <b>Check-in context</b><br><small>${escapeHtml(readinessHint)}</small><br><small>Pattern note: ${escapeHtml(patternNote)}</small></p>
-    <p>🛡️ <b>If things feel harder</b><br>If this keeps weighing on you or makes daily life difficult, reaching out to someone you trust or a healthcare professional is an option.</p>
-  `;
-
-  setTimeMirrorClearButtonState(true);
-
-  futureTask.value = "";
-}
-
-// Quotes
 const quotes=[
   "The future depends on what you do today. - Mahatma Gandhi",
   "It always seems impossible until it's done. - Nelson Mandela",
@@ -27565,6 +27927,23 @@ const quotes=[
   "I celebrate myself, and sing myself. - Walt Whitman",
   "All truths wait in all things. - Walt Whitman"
 ];
+const sourcedQuotes = [
+  { text: "We do not have a very short time assigned to us, but we lose a great deal of it.", author: "Seneca", source: "On the Shortness of Life", url: "https://www.gutenberg.org/ebooks/64576" },
+  { text: "Look within; within is the fountain of all good.", author: "Marcus Aurelius", source: "Meditations", url: "https://www.gutenberg.org/ebooks/2680" },
+  { text: "I went to the woods because I wished to live deliberately.", author: "Henry David Thoreau", source: "Walden", url: "https://www.gutenberg.org/ebooks/205" },
+  { text: "I do not wish them to have power over men; but over themselves.", author: "Mary Wollstonecraft", source: "A Vindication of the Rights of Woman", url: "https://www.gutenberg.org/ebooks/3420" },
+  { text: "I am no bird; and no net ensnares me.", author: "Charlotte Brontë", source: "Jane Eyre", url: "https://www.gutenberg.org/ebooks/1260" },
+  { text: "I'm not afraid of storms, for I'm learning how to sail my ship.", author: "Louisa May Alcott", source: "Little Women", url: "https://www.gutenberg.org/ebooks/514" }
+];
+const quoteEntries = [
+  ...quotes.map((quote) => {
+    const sourced = sourcedQuotes.find(({ text, author }) => quote === `${text} - ${author}`);
+    return { quote, source: sourced?.source || "", url: sourced?.url || "" };
+  }),
+  ...sourcedQuotes
+    .filter(({ text, author }) => !quotes.includes(`${text} - ${author}`))
+    .map(({ text, author, source, url }) => ({ quote: `${text} - ${author}`, source, url }))
+];
 const QUOTE_HISTORY_STORAGE_KEY = "lumevineRecentQuoteHistoryV1";
 const QUOTE_REPEAT_HISTORY_LIMIT = 150;
 let recentQuoteIndexes = [];
@@ -27589,33 +27968,47 @@ function saveRecentQuoteIndexes() {
 }
 
 function pickNonRepeatingQuote() {
-  if (!quotes.length) return "";
-  const validHistory = loadRecentQuoteIndexes().filter((index) => index >= 0 && index < quotes.length);
-  const avoidCount = Math.min(QUOTE_REPEAT_HISTORY_LIMIT, Math.max(0, quotes.length - 1));
+  if (!quoteEntries.length) return null;
+  const validHistory = loadRecentQuoteIndexes().filter((index) => index >= 0 && index < quoteEntries.length);
+  const avoidCount = Math.min(QUOTE_REPEAT_HISTORY_LIMIT, Math.max(0, quoteEntries.length - 1));
   const recent = avoidCount > 0 ? validHistory.slice(-avoidCount) : [];
-  const candidates = quotes
-    .map((quote, index) => ({ quote, index }))
+  const candidates = quoteEntries
+    .map((entry, index) => ({ entry, index }))
     .filter((entry) => !recent.includes(entry.index));
-  const source = candidates.length ? candidates : quotes.map((quote, index) => ({ quote, index }));
+  const source = candidates.length ? candidates : quoteEntries.map((entry, index) => ({ entry, index }));
   const picked = source[Math.floor(Math.random() * source.length)] || source[0];
   recentQuoteIndexes = [...validHistory, picked.index].slice(-Math.max(1, avoidCount));
   saveRecentQuoteIndexes();
-  return picked.quote || "";
+  return picked.entry || null;
 }
 
 function newQuote(){
-  const rawQuote = pickNonRepeatingQuote();
+  const entry = pickNonRepeatingQuote();
+  if (!quoteDisplay || !entry) return;
+  const rawQuote = entry.quote;
   const splitIndex = rawQuote.lastIndexOf(" - ");
+  const quoteText = splitIndex < 0 ? rawQuote : rawQuote.slice(0, splitIndex).trim();
+  const authorText = splitIndex < 0 ? "" : rawQuote.slice(splitIndex + 3).trim();
+  const text = document.createElement("span");
+  text.className = "quote-text";
+  text.textContent = `“${quoteText}”`;
+  quoteDisplay.replaceChildren(text);
 
-  if (!quoteDisplay) return;
-  if (splitIndex < 0) {
-    quoteDisplay.innerText = rawQuote;
-    return;
+  if (authorText || entry.source) {
+    const attribution = document.createElement("span");
+    attribution.className = "quote-attribution";
+    if (authorText) attribution.append(document.createTextNode(`— ${authorText}`));
+    if (entry.source && entry.url) {
+      const sourceLink = document.createElement("a");
+      sourceLink.className = "quote-source-link";
+      sourceLink.href = entry.url;
+      sourceLink.target = "_blank";
+      sourceLink.rel = "noopener noreferrer";
+      sourceLink.textContent = `Source: ${entry.source}`;
+      attribution.append(sourceLink);
+    }
+    quoteDisplay.appendChild(attribution);
   }
-
-  const quoteText = rawQuote.slice(0, splitIndex).trim();
-  const authorText = rawQuote.slice(splitIndex + 3).trim();
-  quoteDisplay.innerHTML = `${escapeHtml(quoteText)}<span style="display:block;text-align:right;margin-top:6px;opacity:.9;">- ${escapeHtml(authorText)}</span>`;
 }
 newQuote();
 
@@ -28543,12 +28936,16 @@ async function applyImportPayloadToCurrentUser(user, payload) {
     time: normalizeExportTime(entry.time)
   })));
 
-  await Promise.all(tasks.map((entry) => addDoc(collection(db, "users", user.uid, "tasks"), {
-    text: entry.text || "",
-    completed: !!entry.completed,
-    completedAt: entry.completedAt ? normalizeExportTime(entry.completedAt) : null,
-    time: normalizeExportTime(entry.time)
-  })));
+  await Promise.all(tasks.map((entry) => {
+    const scheduledDateKey = normalizeTaskScheduleDateKey(entry.scheduledDateKey);
+    return addDoc(collection(db, "users", user.uid, "tasks"), {
+      text: entry.text || "",
+      completed: !!entry.completed,
+      completedAt: entry.completedAt ? normalizeExportTime(entry.completedAt) : null,
+      time: normalizeExportTime(entry.time),
+      ...(scheduledDateKey ? { scheduledDateKey } : {})
+    });
+  }));
 
   await Promise.all(waterIntake.map((entry) => addDoc(collection(db, "users", user.uid, "waterIntake"), {
     glasses: Number(entry.glasses) || 0,
@@ -28607,9 +29004,11 @@ async function applyImportPayloadToCurrentUser(user, payload) {
       text: entry.text || "",
       minutes,
       targetAtMs,
+      scheduledForAtMs: Number(entry.scheduledForAtMs) || targetAtMs,
       createdAt: normalizeExportTime(entry.createdAt || entry.time),
       completed: !!entry.completed,
       completedAt: entry.completedAt ? normalizeExportTime(entry.completedAt) : null,
+      allowDuringQuietHours: entry.allowDuringQuietHours === true,
       quietHoursDeferred: entry.quietHoursDeferred === true,
       quietHoursSnoozeDeferred: entry.quietHoursSnoozeDeferred === true
     });
@@ -29057,6 +29456,11 @@ async function completeChallenge() {
 Object.assign(window, {
   handleAuth,
   resendVerificationEmailFromModal,
+  openEmailVerificationGate,
+  sendVerificationEmailFromGate,
+  checkEmailVerificationStatus,
+  handleEmailVerificationResultAction,
+  signOutFromEmailVerificationGate,
   toggleAuth,
   toggleAccountPanel,
   closeAccountPanel,
@@ -29075,11 +29479,12 @@ Object.assign(window, {
   signOutUser,
   aiChat,
   clearAiChats,
-  openWellnessScoreCelebrationModal,
-  closeWellnessScoreCelebrationModal,
   addReminder,
   saveReminderQuietHours,
   addTask,
+  openTaskScheduleModal,
+  closeTaskScheduleModal,
+  confirmTaskSchedule,
   calculateFinance,
   saveMood,
   openSpotifyPlaylistModal,
@@ -29094,8 +29499,6 @@ Object.assign(window, {
   clearBedtimeData,
   setBedtimeReminder,
   closeBedtimeReminderModal,
-  clearTimeMirror,
-  timeTraveller,
   newQuote,
   saveGratitude,
   completeChallenge,

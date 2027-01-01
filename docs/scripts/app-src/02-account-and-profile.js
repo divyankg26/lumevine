@@ -83,17 +83,41 @@ function registerAuthBackoffFailure(scope, identifier) {
   };
 }
 
-function setResendVerificationButtonState() {
-  if (!resendVerificationButton) return;
-  resendVerificationButton.style.display = authMode === "signin" ? "block" : "none";
-  if (authMode !== "signin") return;
+let verificationEmailSentForGate = false;
+let verificationEmailSending = false;
+let verificationStatusChecking = false;
+let emailVerificationGateUserId = "";
+let emailVerificationResultActionKind = "";
+
+function setEmailVerificationGateButtonState() {
+  if (!emailVerificationSendButton) return;
   if (verificationCooldownRemaining > 0) {
-    resendVerificationButton.disabled = true;
-    resendVerificationButton.innerText = `Resend Verification (${verificationCooldownRemaining}s)`;
+    emailVerificationSendButton.disabled = true;
+    emailVerificationSendButton.innerText = `Resend Verification Email (${verificationCooldownRemaining}s)`;
     return;
   }
-  resendVerificationButton.disabled = false;
-  resendVerificationButton.innerText = "Resend Verification Email";
+  emailVerificationSendButton.disabled = verificationEmailSending;
+  emailVerificationSendButton.innerText = verificationEmailSending
+    ? "Sending Verification Email…"
+    : verificationEmailSentForGate
+      ? "Resend Verification Email"
+      : "Send Verification Email";
+}
+
+function setResendVerificationButtonState() {
+  if (resendVerificationButton) {
+    resendVerificationButton.style.display = authMode === "signin" ? "block" : "none";
+    if (authMode === "signin") {
+      if (verificationCooldownRemaining > 0) {
+        resendVerificationButton.disabled = true;
+        resendVerificationButton.innerText = `Resend Verification (${verificationCooldownRemaining}s)`;
+      } else {
+        resendVerificationButton.disabled = false;
+        resendVerificationButton.innerText = "Resend Verification Email";
+      }
+    }
+  }
+  setEmailVerificationGateButtonState();
 }
 
 function startVerificationCooldown(seconds = 110) {
@@ -110,6 +134,197 @@ function startVerificationCooldown(seconds = 110) {
       verificationCooldownTimer = null;
     }
   }, 1000);
+}
+
+function setEmailVerificationGateMessage(message = "", state = "info") {
+  if (!emailVerificationGateStatus) return;
+  emailVerificationGateStatus.innerText = String(message || "").trim();
+  emailVerificationGateStatus.dataset.state = state;
+  emailVerificationGateStatus.hidden = !message;
+}
+
+function showEmailVerificationResult(kind) {
+  if (!emailVerificationResultModal) return;
+  const resultContent = {
+    verified: {
+      eyebrow: "VERIFICATION COMPLETE",
+      title: "Email verified",
+      message: "Thanks for confirming your email. Continue to start loading your dashboard.",
+      action: "Continue to Lumevine",
+      actionKind: "continue"
+    },
+    pending: {
+      eyebrow: "CHECK COMPLETE",
+      title: "Email not verified yet",
+      message: "We haven’t received confirmation yet. Check your inbox, Spam, or Promotions, then return here and check again. Your dashboard remains locked.",
+      action: "Back to verification",
+      actionKind: "return"
+    },
+    checkError: {
+      eyebrow: "CHECK NOT COMPLETE",
+      title: "Could not check verification",
+      message: "We couldn’t reach the verification service. Your dashboard remains locked; check your connection and try again.",
+      action: "Back to verification",
+      actionKind: "return"
+    },
+    sendError: {
+      eyebrow: "EMAIL NOT SENT",
+      title: "Could not send verification email",
+      message: "We couldn’t send the message right now. Your dashboard remains locked; return to verification and try again shortly.",
+      action: "Back to verification",
+      actionKind: "return"
+    },
+    setupError: {
+      eyebrow: "ACCOUNT SETUP",
+      title: "Could not finish setup",
+      message: "Your email is verified, but we couldn’t finish setting up your account. Sign out and sign in again, or contact support if this continues.",
+      action: "Back to verification",
+      actionKind: "return"
+    }
+  };
+  const result = resultContent[kind] || resultContent.checkError;
+  if (emailVerificationResultIcon) {
+    const verified = kind === "verified";
+    emailVerificationResultIcon.innerText = verified ? "✓" : "i";
+    emailVerificationResultIcon.dataset.state = verified ? "verified" : "info";
+  }
+  if (emailVerificationResultEyebrow) emailVerificationResultEyebrow.innerText = result.eyebrow;
+  if (emailVerificationResultTitle) emailVerificationResultTitle.innerText = result.title;
+  if (emailVerificationResultMessage) emailVerificationResultMessage.innerText = result.message;
+  if (emailVerificationResultAction) emailVerificationResultAction.innerText = result.action;
+  emailVerificationResultActionKind = result.actionKind;
+  emailVerificationResultModal.style.display = "grid";
+  ensureAppBackGuardState("email-verification-result", true);
+}
+
+function openEmailVerificationGate(user = auth.currentUser) {
+  const activeUser = user || auth.currentUser;
+  const userId = String(activeUser?.uid || "").trim();
+  if (!userId || !emailVerificationGate) return false;
+
+  if (emailVerificationGateUserId !== userId) {
+    verificationEmailSending = false;
+    verificationStatusChecking = false;
+  }
+  emailVerificationGateUserId = userId;
+  const email = String(activeUser.email || "").trim().toLowerCase();
+  const lastSentMs = getVerificationLastSentMs(email);
+  verificationEmailSentForGate = lastSentMs > 0;
+  const remainingSeconds = lastSentMs
+    ? Math.max(0, Math.ceil((lastSentMs + (110 * 1000) - Date.now()) / 1000))
+    : 0;
+  startVerificationCooldown(remainingSeconds);
+
+  if (signInModal) signInModal.style.display = "none";
+  if (dashboard) dashboard.style.display = "none";
+  hideDashboardLoadingShell();
+  if (accountBtn) accountBtn.style.display = "none";
+  if (emailVerificationResultModal) emailVerificationResultModal.style.display = "none";
+  setEmailVerificationGateMessage("");
+  setResendVerificationButtonState();
+  emailVerificationGate.style.display = "grid";
+  ensureAppBackGuardState("email-verification", true);
+  return true;
+}
+
+async function sendVerificationEmailFromGate() {
+  const user = auth.currentUser;
+  if (!user?.uid || user.uid !== emailVerificationGateUserId || verificationEmailSending) return;
+  if (verificationCooldownRemaining > 0) return;
+
+  verificationEmailSending = true;
+  setEmailVerificationGateMessage("");
+  setEmailVerificationGateButtonState();
+  try {
+    const result = await sendVerificationEmailReliable(user);
+    if (!result.ok) throw result.error;
+    const email = String(user.email || "").trim().toLowerCase();
+    markVerificationSentNow(email);
+    verificationEmailSentForGate = true;
+    startVerificationCooldown(110);
+    setEmailVerificationGateMessage(
+      `Verification email sent to ${email}. Check your Inbox, Spam, or Promotions, then select “Check Verification Status” after you verify.`,
+      "success"
+    );
+  } catch (error) {
+    structuredLog("warn", "auth.verification.send_failed", error?.message || String(error), { userId: user.uid });
+    showEmailVerificationResult("sendError");
+  } finally {
+    verificationEmailSending = false;
+    setEmailVerificationGateButtonState();
+  }
+}
+
+async function checkEmailVerificationStatus() {
+  const user = auth.currentUser;
+  if (!user?.uid || user.uid !== emailVerificationGateUserId || verificationStatusChecking) return;
+
+  verificationStatusChecking = true;
+  if (emailVerificationCheckButton) {
+    emailVerificationCheckButton.disabled = true;
+    emailVerificationCheckButton.innerText = "Checking…";
+  }
+  setEmailVerificationGateMessage("");
+  try {
+    await user.reload();
+    if (auth.currentUser?.uid !== emailVerificationGateUserId) return;
+    if (!user.emailVerified && !isGoogleProviderUser(user)) {
+      showEmailVerificationResult("pending");
+      return;
+    }
+    if (!isGoogleProviderUser(user) && readPendingEmailSignup(user.email)) {
+      try {
+        await finalizePendingEmailSignupProfile(user);
+      } catch (error) {
+        structuredLog("error", "auth.pending_signup.finalize", error?.message || String(error), { userId: user.uid });
+        showEmailVerificationResult("setupError");
+        return;
+      }
+    }
+    if (emailVerificationGate) emailVerificationGate.style.display = "none";
+    showEmailVerificationResult("verified");
+  } catch (error) {
+    structuredLog("warn", "auth.verification.check_failed", error?.message || String(error), { userId: user.uid });
+    showEmailVerificationResult("checkError");
+  } finally {
+    verificationStatusChecking = false;
+    if (emailVerificationCheckButton) {
+      emailVerificationCheckButton.disabled = false;
+      emailVerificationCheckButton.innerText = "Check Verification Status";
+    }
+  }
+}
+
+async function handleEmailVerificationResultAction() {
+  const action = emailVerificationResultActionKind;
+  if (emailVerificationResultModal) emailVerificationResultModal.style.display = "none";
+  emailVerificationResultActionKind = "";
+  if (action !== "continue") return;
+
+  const user = auth.currentUser;
+  if (!user?.uid || (!user.emailVerified && !isGoogleProviderUser(user))) {
+    openEmailVerificationGate(user);
+    showEmailVerificationResult("pending");
+    return;
+  }
+  if (emailVerificationGate) emailVerificationGate.style.display = "none";
+  if (signInModal) signInModal.style.display = "none";
+  showDashboardLoadingShell();
+  try {
+    await initializeAuthenticatedSession(user);
+  } catch (error) {
+    structuredLog("error", "auth.session_init", error?.message || String(error), { userId: user.uid });
+    recoverAuthenticatedShell(user);
+  }
+  hideSplash();
+}
+
+async function signOutFromEmailVerificationGate() {
+  if (emailVerificationGate) emailVerificationGate.style.display = "none";
+  await signOutUser();
+  if (auth.currentUser?.uid && !auth.currentUser.emailVerified && !isGoogleProviderUser(auth.currentUser)) {
+    openEmailVerificationGate(auth.currentUser);
+  }
 }
 
 function getAuthActionUrl() {
@@ -297,6 +512,10 @@ function activateCardShortcut(definition) {
   const cards = dashboard.querySelectorAll(".card");
   const card = cards[Number(definition.cardIndex)];
   if (!card) return;
+
+  if (card.hidden && card.dataset.appView) {
+    window.setDashboardView?.(card.dataset.appView, false);
+  }
 
   if (accountPanel && accountPanel.style.display === "block") {
     closeAccountPanel();
@@ -960,21 +1179,9 @@ async function handleAuth() {
       const skipEmailVerificationGate = isGoogleProviderUser(credential.user);
 
       if (!credential.user.emailVerified && !skipEmailVerificationGate) {
-        let verifyResult = { ok: true, skipped: true };
-        if (canAutoResendVerification(email)) {
-          verifyResult = await sendVerificationEmailReliable(credential.user);
-          if (verifyResult.ok) markVerificationSentNow(email);
-        }
-        await signOut(auth);
         clearPendingRequestLoginAlertFlag();
-        error.style.display = "block";
-        error.style.color = "#ff6b6b";
-        error.innerText = verifyResult.ok
-          ? (verifyResult.skipped
-            ? "Please verify your email before signing in. A verification email was recently sent — check Inbox/Spam/Promotions."
-            : "Please verify your email before signing in. Verification email sent.")
-          : `Please verify your email before signing in. Could not send verification email: ${verifyResult.error?.message || "try again later."}`;
-        if (verifyResult.ok) startVerificationCooldown(110);
+        openEmailVerificationGate(credential.user);
+        hideSplash();
         return;
       }
       if (credential.user.emailVerified && !skipEmailVerificationGate) {

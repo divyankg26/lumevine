@@ -2,21 +2,37 @@
   position:fixed;
   right:36px;
   top:30px;
-  padding:8px 12px;
+  box-sizing:border-box;
+  width:44px;
+  height:44px;
+  padding:0;
   border:1px solid rgba(255,255,255,.28);
-  border-radius:12px;
+  border-radius:15px;
   cursor:pointer;
-  background:rgba(255,255,255,.18);
+  background:linear-gradient(145deg,rgba(255,255,255,.25),rgba(255,255,255,.1));
   color:#fff;
-  font-weight:700;
-  font-size:13px;
-  line-height:1.25;
-  box-shadow:none;
+  line-height:0;
+  text-align:center;
+  box-shadow:0 6px 16px rgba(0,0,0,.17),inset 0 1px 0 rgba(255,255,255,.2);
   z-index:10019;
   transform:translateY(0);
   transition:top .28s ease, transform .28s ease, background .28s ease, box-shadow .28s ease, border-color .28s ease;
   display:none;
   animation:accountButtonEnter .55s var(--ease-gentle) both;
+}
+
+#accountBtn .account-button-icon{
+  position:absolute;
+  inset:0;
+  width:28px;
+  height:28px;
+  margin:auto;
+  pointer-events:none;
+}
+
+#accountBtn:focus-visible{
+  outline:2px solid rgba(255,255,255,.92);
+  outline-offset:3px;
 }
 
 html.dashboard-loading-active #accountBtn{
@@ -37,6 +53,223 @@ html.dashboard-loading-active #accountBtn{
   align-items:center;
   z-index:10041;
   padding:14px;
+}
+
+#emailVerificationGate,
+#emailVerificationResultModal{
+  display:none;
+  position:fixed;
+  inset:0;
+  z-index:10045;
+  place-items:center;
+  box-sizing:border-box;
+  padding:20px;
+  overflow:auto;
+  overscroll-behavior:contain;
+  background:rgba(8,16,28,.78);
+  backdrop-filter:blur(16px);
+  -webkit-backdrop-filter:blur(16px);
+}
+
+#emailVerificationResultModal{
+  z-index:10050;
+}
+
+.email-verification-card,
+.email-verification-result-card{
+  width:min(480px,100%);
+  box-sizing:border-box;
+  padding:28px;
+  border:1px solid rgba(214,231,243,.3);
+  border-radius:24px;
+  background:linear-gradient(155deg,rgba(35,53,72,.98),rgba(20,34,50,.98));
+  box-shadow:0 28px 80px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.12);
+  color:#f5f8fb;
+  text-align:left;
+  animation:modalIn var(--motion-medium) var(--ease-gentle);
+}
+
+.email-verification-heading{
+  display:flex;
+  align-items:center;
+  gap:16px;
+}
+
+.email-verification-step{
+  display:grid;
+  width:48px;
+  height:48px;
+  flex:0 0 auto;
+  place-items:center;
+  border:1px solid rgba(194,218,235,.44);
+  border-radius:16px;
+  background:rgba(151,190,218,.18);
+  color:#d7e8f3;
+  font-size:16px;
+  font-weight:800;
+}
+
+.email-verification-eyebrow{
+  margin:0 0 5px;
+  color:#b9d1e2;
+  font-size:10px;
+  font-weight:800;
+  letter-spacing:.15em;
+}
+
+.email-verification-card h2,
+.email-verification-result-card h2{
+  margin:0;
+  color:#fff;
+  font-size:clamp(22px,5vw,28px);
+  line-height:1.2;
+}
+
+.email-verification-intro,
+.email-verification-result-card > p:not(.email-verification-eyebrow){
+  margin:18px 0 0;
+  color:rgba(245,248,251,.9);
+  font-size:14px;
+  line-height:1.65;
+}
+
+.email-verification-next-step{
+  display:grid;
+  gap:6px;
+  margin-top:18px;
+  padding:15px 16px;
+  border:1px solid rgba(178,205,224,.3);
+  border-radius:16px;
+  background:rgba(151,190,218,.1);
+  color:#edf4f8;
+  font-size:13px;
+  line-height:1.55;
+}
+
+.email-verification-next-step strong{
+  color:#c6deed;
+  font-size:11px;
+  letter-spacing:.08em;
+  text-transform:uppercase;
+}
+
+.email-verification-status{
+  margin:14px 0 0;
+  padding:12px 14px;
+  border:1px solid rgba(178,205,224,.28);
+  border-radius:12px;
+  background:rgba(151,190,218,.1);
+  color:#dbeaf3;
+  font-size:13px;
+  line-height:1.55;
+}
+
+.email-verification-status[data-state="success"]{
+  border-color:rgba(176,213,196,.38);
+  background:rgba(141,185,160,.12);
+  color:#d8eddf;
+}
+
+.email-verification-status[data-state="warning"],
+.email-verification-status[data-state="error"]{
+  border-color:rgba(227,204,155,.38);
+  background:rgba(190,156,94,.12);
+  color:#f0e2c3;
+}
+
+.email-verification-actions{
+  display:grid;
+  gap:10px;
+  margin-top:20px;
+}
+
+.email-verification-actions button,
+.email-verification-result-card button{
+  width:100%;
+  min-height:46px;
+  margin:0;
+  border:1px solid rgba(202,222,236,.42);
+  border-radius:13px;
+  background:#dce9f1;
+  color:#1a3044;
+  font:inherit;
+  font-weight:800;
+  cursor:pointer;
+  box-shadow:none;
+  transition:background .18s ease,border-color .18s ease,transform .18s ease;
+}
+
+.email-verification-actions button:hover:not(:disabled),
+.email-verification-result-card button:hover:not(:disabled){
+  background:#edf4f8;
+  border-color:rgba(230,241,248,.8);
+  transform:translateY(-1px);
+}
+
+.email-verification-actions button:focus-visible,
+.email-verification-result-card button:focus-visible{
+  outline:3px solid rgba(190,218,237,.65);
+  outline-offset:3px;
+}
+
+.email-verification-actions #emailVerificationCheckButton{
+  background:rgba(151,190,218,.12);
+  color:#eff5f9;
+}
+
+.email-verification-actions #emailVerificationCheckButton:hover:not(:disabled){
+  background:rgba(151,190,218,.22);
+}
+
+.email-verification-actions #emailVerificationSignOutButton{
+  min-height:40px;
+  border-color:transparent;
+  background:transparent;
+  color:#c5d4df;
+  font-size:13px;
+}
+
+.email-verification-actions button:disabled{
+  cursor:not-allowed;
+  opacity:.58;
+  transform:none;
+}
+
+.email-verification-result-card{
+  width:min(420px,100%);
+  text-align:center;
+}
+
+.email-verification-result-icon{
+  display:grid;
+  width:54px;
+  height:54px;
+  margin:0 auto 16px;
+  place-items:center;
+  border:1px solid rgba(176,213,196,.48);
+  border-radius:18px;
+  background:rgba(141,185,160,.16);
+  color:#d8eddf;
+  font-size:28px;
+  font-weight:800;
+}
+
+.email-verification-result-icon[data-state="info"]{
+  border-color:rgba(178,205,224,.46);
+  background:rgba(151,190,218,.14);
+  color:#d7e8f3;
+}
+
+.email-verification-result-card button{
+  margin-top:22px;
+}
+
+@media(max-width:520px){
+  .email-verification-card,
+  .email-verification-result-card{
+    padding:24px 20px;
+    border-radius:20px;
+  }
 }
 
 .tos-card{
@@ -243,13 +476,19 @@ html.dashboard-loading-active #accountBtn{
 
 #accountBtn.account-btn-scrolled{
   top:14px;
-  background:rgba(255,255,255,.18);
+  background:linear-gradient(145deg,rgba(255,255,255,.25),rgba(255,255,255,.1));
   border-color:rgba(255,255,255,.34);
-  box-shadow:0 10px 22px rgba(0,0,0,.26);
+  box-shadow:0 10px 22px rgba(0,0,0,.24),inset 0 1px 0 rgba(255,255,255,.2);
 }
 
 #accountBtn:hover{
   transform:translateY(-1px);
+  border-color:rgba(255,255,255,.52);
+  background:linear-gradient(145deg,rgba(255,255,255,.33),rgba(255,255,255,.15));
+}
+
+#accountBtn:active{
+  transform:translateY(0) scale(.96);
 }
 
 #accountBtn.has-pending-request::after{
@@ -948,13 +1187,15 @@ body.clear-data-locked{
   border:1px solid var(--border-soft);
   scroll-margin-block:18px;
   position:relative;
-  transition:transform var(--motion-medium) var(--ease-gentle), box-shadow var(--motion-medium) var(--ease-gentle), border-color var(--motion-medium) var(--ease-gentle);
+  transition:transform .18s cubic-bezier(.2,.75,.25,1), border-color .18s ease-out;
   animation:cardRise var(--motion-slow) var(--ease-gentle);
 }
-.card:hover{
-  transform:translateY(-3px) scale(1.008);
-  box-shadow:0 20px 42px rgba(0,0,0,.33);
-  border-color:rgba(255,255,255,.35);
+
+@media (hover:hover) and (pointer:fine){
+  .card:hover{
+    transform:translate3d(0,-2px,0);
+    border-color:rgba(255,255,255,.35);
+  }
 }
 
 .card::before{
@@ -965,10 +1206,25 @@ body.clear-data-locked{
   pointer-events:none;
   opacity:0;
   background:linear-gradient(120deg,rgba(255,255,255,.16),transparent 34%,transparent 68%,rgba(255,255,255,.08));
-  transition:opacity var(--motion-medium) var(--ease-soft);
+  transition:opacity .18s ease-out;
 }
 
 .card:hover::before{opacity:1}
+
+@media (prefers-reduced-motion:reduce){
+  .card{
+    animation:none;
+    transition:none;
+  }
+
+  .card:hover{
+    transform:none;
+  }
+
+  .card::before{
+    transition:none;
+  }
+}
 
 .card.shortcut-focus{
   border-color:rgba(164, 225, 255, .95);

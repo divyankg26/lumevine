@@ -1422,8 +1422,14 @@ function getRelevantLocalAiConversation(input, memoryPairs) {
   return bestPair ? [bestPair] : [];
 }
 
-function buildLocalAiMessages(input) {
+function buildLocalAiMessages(input, mathResult = null) {
   const messages = [];
+  if (mathResult) {
+    messages.push({
+      role: "system",
+      content: `Solve the user's arithmetic request. A trusted local calculation for ${mathResult.expression} is ${mathResult.result}. Use that exact result, explain briefly if useful, and end with the numeric answer ${mathResult.result}.`
+    });
+  }
   const recentPairs = getRelevantLocalAiConversation(input, aiSessionState.memoryPairs);
   recentPairs.forEach((pair) => {
     const previousUser = cleanLocalAiContext(pair?.user, 500);
@@ -1435,14 +1441,14 @@ function buildLocalAiMessages(input) {
   return messages;
 }
 
-async function generateLocalAiResponse(input) {
+async function generateLocalAiResponse(input, mathResult = null) {
   if (
     !localAiPipeline
     || localAiOfflineMode
     || firestoreConnectivityOffline
   ) return "";
   try {
-    const result = await localAiPipeline(buildLocalAiMessages(input), {
+    const result = await localAiPipeline(buildLocalAiMessages(input, mathResult), {
       max_new_tokens: 512,
       do_sample: true,
       temperature: 0.1,
@@ -1467,6 +1473,11 @@ async function generateLocalAiResponse(input) {
       ""
     ).trim();
     if (!response || normalizeLocalIntentText(response) === normalizeLocalIntentText(input)) return "";
+    if (mathResult) {
+      const numericTokens = response.match(/-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi) || [];
+      const generatedResult = Number(numericTokens[numericTokens.length - 1]);
+      if (!Number.isFinite(generatedResult) || generatedResult !== mathResult.result) return "";
+    }
     return response;
   } catch (error) {
     localAiPipeline = null;
@@ -2143,6 +2154,7 @@ function buildPatternMetricMaps(maxDays = 30) {
 
   const tasksDoneByDay = new Map();
   taskEntries.forEach((entry) => {
+    if (isTaskScheduledForFutureDate(entry)) return;
     if (!entry?.completed) return;
     const key = dateToKey(entry.completedAt || entry.time);
     if (!key || !daySet.has(key)) return;
@@ -2314,6 +2326,7 @@ function buildTrendSignals() {
 
   const tasksByDay = new Map();
   taskEntries.forEach((entry) => {
+    if (isTaskScheduledForFutureDate(entry)) return;
     if (!entry?.completed) return;
     const key = dateToKey(entry.completedAt || entry.time);
     if (!key || !last7Keys.includes(key)) return;
@@ -2441,9 +2454,10 @@ function getWellnessTaskCacheGhostIds() {
 
 function getWellnessTaskScoreCounts() {
   const ghostCompletedCount = getWellnessTaskCacheGhostIds().length;
-  const completedCount = taskEntries.filter((entry) => !!entry.completed).length;
+  const availableTasks = getTaskEntriesAvailableToday();
+  const completedCount = availableTasks.filter((entry) => !!entry.completed).length;
   return {
-    totalTasks: taskEntries.length + ghostCompletedCount,
+    totalTasks: availableTasks.length + ghostCompletedCount,
     doneTasks: completedCount + ghostCompletedCount
   };
 }
@@ -2516,9 +2530,10 @@ function getWellnessSnapshot() {
   const moodToday = getTodayMood();
   const sleepToday = getTodaySleep();
   const sleepLogged = sleepDates.some((date) => dateToKey(date) === todayKey);
-  const totalTasks = taskEntries.length;
-  const doneTasks = taskEntries.filter((entry) => !!entry.completed).length;
-  const pendingTasks = taskEntries.filter((entry) => !entry.completed).length;
+  const availableTasks = getTaskEntriesAvailableToday();
+  const totalTasks = availableTasks.length;
+  const doneTasks = availableTasks.filter((entry) => !!entry.completed).length;
+  const pendingTasks = availableTasks.filter((entry) => !entry.completed).length;
   const gratitudeToday = gratitudeEntries.some((entry) => dateToKey(entry.time) === todayKey);
   const scoreReflected = hasWellnessScoreInputToday();
   const score = scoreReflected ? calculateWellnessScoreValue() : null;
@@ -2999,9 +3014,10 @@ function removeTaskTimingText(inputText) {
 function findTaskForAi(query) {
   const rawQuery = stripWrappingQuotes(String(query || "").trim());
   if (!rawQuery) return null;
-  if (/^\d+$/.test(rawQuery)) return taskEntries[Number(rawQuery) - 1] || null;
+  const availableTasks = getTaskEntriesAvailableToday();
+  if (/^\d+$/.test(rawQuery)) return availableTasks[Number(rawQuery) - 1] || null;
   const lowered = rawQuery.toLowerCase();
-  return taskEntries.find((entry) => String(entry.text || "").toLowerCase().includes(lowered)) || null;
+  return availableTasks.find((entry) => String(entry.text || "").toLowerCase().includes(lowered)) || null;
 }
 
 async function rescheduleTaskFromAi(user, query, schedule) {
@@ -3036,7 +3052,8 @@ function mapMoodFromInput(text) {
 
 async function editTaskFromAi(user, query, nextText) {
   if (!user?.uid) return { ok: false, message: "Please sign in first." };
-  if (!taskEntries.length) return { ok: false, message: "No tasks found." };
+  const availableTasks = getTaskEntriesAvailableToday();
+  if (!availableTasks.length) return { ok: false, message: "No tasks found." };
 
   const rawQuery = stripWrappingQuotes(String(query || "").trim());
   const rawNextText = stripWrappingQuotes(String(nextText || "").trim());
@@ -3045,12 +3062,12 @@ async function editTaskFromAi(user, query, nextText) {
   let target = null;
   if (/^\d+$/.test(rawQuery)) {
     const index = Number(rawQuery) - 1;
-    if (index >= 0 && index < taskEntries.length) target = taskEntries[index];
+    if (index >= 0 && index < availableTasks.length) target = availableTasks[index];
   }
 
   if (!target) {
     const lowered = rawQuery.toLowerCase();
-    target = taskEntries.find((entry) => String(entry.text || "").toLowerCase().includes(lowered));
+    target = availableTasks.find((entry) => String(entry.text || "").toLowerCase().includes(lowered));
   }
 
   if (!target || !target.id) return { ok: false, message: "No matching task found." };
@@ -3067,25 +3084,26 @@ async function editTaskFromAi(user, query, nextText) {
 
 async function setTaskCompletionFromAi(user, query, completed) {
   if (!user?.uid) return { ok: false, message: "Please sign in first." };
-  if (!taskEntries.length) return { ok: false, message: "No tasks found." };
+  const availableTasks = getTaskEntriesAvailableToday();
+  if (!availableTasks.length) return { ok: false, message: "No tasks found." };
 
   const rawQuery = String(query || "").trim();
   let target = null;
 
   if (/^\d+$/.test(rawQuery)) {
     const index = Number(rawQuery) - 1;
-    if (index >= 0 && index < taskEntries.length) {
-      target = taskEntries[index];
+    if (index >= 0 && index < availableTasks.length) {
+      target = availableTasks[index];
     }
   }
 
   if (!target && rawQuery) {
     const lowered = rawQuery.toLowerCase();
-    target = taskEntries.find((entry) => String(entry.text || "").toLowerCase().includes(lowered));
+    target = availableTasks.find((entry) => String(entry.text || "").toLowerCase().includes(lowered));
   }
 
   if (!target) {
-    target = taskEntries.find((entry) => (!!entry.completed) !== (!!completed));
+    target = availableTasks.find((entry) => (!!entry.completed) !== (!!completed));
   }
 
   if (!target || !target.id) return { ok: false, message: "No matching task found." };
@@ -3406,8 +3424,9 @@ async function tryAiAction(input, user, options = {}) {
   }
 
   if (/^(?:list|show|view)\s+(?:my\s+)?(?:tasks|todos|productivity\s+tasks)$/i.test(msg)) {
-    if (!taskEntries.length) return "ℹ️ You have no tasks right now.";
-    const lines = taskEntries.slice(0, 12).map((entry, index) => {
+    const availableTasks = getTaskEntriesAvailableToday();
+    if (!availableTasks.length) return "ℹ️ You have no tasks right now.";
+    const lines = availableTasks.slice(0, 12).map((entry, index) => {
       const mark = entry.completed ? "[x]" : "[ ]";
       return `${index + 1}) ${mark} ${entry.text || "Task"}`;
     });
@@ -3823,7 +3842,8 @@ async function buildSmartAiResponse(input, user) {
     };
   }
 
-  const localModelResponse = await generateLocalAiResponse(normalizedInput);
+  const mathResult = calculateExpressionFromText(normalizedInput);
+  const localModelResponse = await generateLocalAiResponse(normalizedInput, mathResult);
   if (localModelResponse) {
     aiSessionState.turnCount += 1;
     aiSessionState.lastUserMessage = normalizedInput;
@@ -3845,7 +3865,6 @@ async function buildSmartAiResponse(input, user) {
   const snapshot = getWellnessSnapshot();
   aiSessionState.lastSnapshot = snapshot;
   const recentContext = aiRecentPrompts.slice(-3).join(" • ");
-  const mathResult = calculateExpressionFromText(normalizedInput);
   const emotion = detectEmotionFromText(msg);
   const detailedEmotion = detectDetailedEmotionFromText(msg);
   const tone = buildAdaptiveTone(emotion, aiSessionState.turnCount);
@@ -4813,10 +4832,11 @@ window.addEventListener("load", () => {
   if (chat?.querySelector(".chat-message")) scrollChatToLatest();
 });
 
-function renderAiTypingMessage(anchorRow = null) {
+function renderAiTypingMessage(anchorRow = null, createdAt = getServerNowDate()) {
   clearStatusState(chat);
   const row = document.createElement("div");
   row.className = "chat-message is-ai ai-typing-message";
+  row.dataset.chatDayKey = anchorRow?.dataset.chatDayKey || getLocalDateKey(createdAt) || "";
   row.setAttribute("aria-live", "polite");
   row.setAttribute("aria-label", "Thinking");
 
@@ -4888,11 +4908,44 @@ async function revealAiResponse(row, messageText, isHtml) {
   setChatText(textNode, displayText, displayIsHtml, displayIsMarkdown);
 }
 
-function renderChatMessage(role, messageText, isHtml, chatId, fieldName) {
+function getChatDaySeparatorLabel(dateValue) {
+  const date = toDateSafe(dateValue) || getServerNowDate();
+  const dayKey = getLocalDateKey(date);
+  const now = new Date();
+  const todayKey = getLocalDateKey(now);
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (dayKey === todayKey) return "Today";
+  if (dayKey === getLocalDateKey(yesterday)) return "Yesterday";
+  const label = date.toLocaleDateString(undefined, { day: "numeric", month: "long" });
+  return date.getFullYear() === now.getFullYear()
+    ? label
+    : `${label} ${date.getFullYear()}`;
+}
+
+function renderChatDaySeparator(dateValue, dayKey) {
+  const separator = document.createElement("div");
+  separator.className = "chat-day-separator";
+  separator.dataset.chatDayKey = dayKey;
+  separator.setAttribute("role", "separator");
+  separator.setAttribute("aria-label", getChatDaySeparatorLabel(dateValue));
+  const label = document.createElement("span");
+  label.textContent = getChatDaySeparatorLabel(dateValue);
+  separator.appendChild(label);
+  chat.appendChild(separator);
+}
+
+function renderChatMessage(role, messageText, isHtml, chatId, fieldName, createdAt = getServerNowDate()) {
   clearStatusState(chat);
+  const messageDate = toDateSafe(createdAt) || getServerNowDate();
+  const dayKey = getLocalDateKey(messageDate) || "";
+  if (chat.lastElementChild?.dataset.chatDayKey !== dayKey) {
+    renderChatDaySeparator(messageDate, dayKey);
+  }
   const row = document.createElement("div");
   row.className = "chat-message";
   row.classList.add(role === "user" ? "is-user" : "is-ai");
+  row.dataset.chatDayKey = dayKey;
 
   const textNode = document.createElement("div");
   textNode.className = "chat-text";
@@ -5028,10 +5081,11 @@ async function editChatMessage(chatId, fieldName, textNode, role) {
 }
 
 function renderChatPair(entry) {
-  renderChatMessage("user", entry.userMessage || "", false, entry.id, "userMessage");
+  const createdAt = entry.createdAt || entry.time || getServerNowDate();
+  renderChatMessage("user", entry.userMessage || "", false, entry.id, "userMessage", createdAt);
   const aiResponse = entry.aiResponse || "";
   const aiResponseIsHtml = !!entry.aiResponseIsHtml;
-  renderChatMessage("ai", aiResponse, aiResponseIsHtml, entry.id, "aiResponse");
+  renderChatMessage("ai", aiResponse, aiResponseIsHtml, entry.id, "aiResponse", createdAt);
   rememberAiResponseSignature(aiResponse, aiResponseIsHtml);
   rememberAssistantQuestion(aiResponse, aiResponseIsHtml);
 
@@ -5073,25 +5127,6 @@ function setAiClearButtonState(hasChats) {
   aiClearBtn.disabled = !canClear;
   aiClearBtn.title = canClear ? "" : "No AI chats to clear";
 }
-
-function setTimeMirrorClearButtonState(hasContent) {
-  if (!timeMirrorClearBtn) return;
-  const canClear = !!hasContent;
-  timeMirrorClearBtn.disabled = !canClear;
-  timeMirrorClearBtn.title = canClear ? "" : "No time mirror content to clear";
-  if (futureTask) futureTask.style.display = canClear ? "none" : "block";
-  if (timeMirrorCheckBtn) timeMirrorCheckBtn.style.display = canClear ? "none" : "inline-block";
-}
-
-async function clearTimeMirror() {
-  if (!timeMirror || timeMirrorClearBtn?.disabled) return;
-  const confirmed = await appConfirm("Clear Time Traveller Mirror output?", { title: "Clear output", confirmText: "Clear" });
-  if (!confirmed) return;
-  timeMirror.innerHTML = "";
-  setTimeMirrorClearButtonState(false);
-}
-
-setTimeMirrorClearButtonState(!!String(timeMirror?.textContent || "").trim());
 
 function containsAbusiveLanguage(inputText) {
   const raw = String(inputText || "").toLowerCase();
@@ -5373,8 +5408,9 @@ async function aiChat(){
   setAiClearButtonState(false);
   if (aiTalkBtn) aiTalkBtn.disabled = true;
   aiInput.value = "";
-  const userRow = renderChatMessage("user", input, false, null, null);
-  const typingRow = renderAiTypingMessage();
+  const messageCreatedAt = getServerNowDate();
+  const userRow = renderChatMessage("user", input, false, null, null, messageCreatedAt);
+  const typingRow = renderAiTypingMessage(null, messageCreatedAt);
   const typingStartedAt = Date.now();
 
   try {

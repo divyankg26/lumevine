@@ -313,6 +313,9 @@ const habitQuests=[];
 const burnoutRecoveryPlan=[];
 let burnoutPlanActive=false;
 const burnoutRecoveryCompletedSteps=new Set();
+const WELLNESS_ACTION_STATE_TTL_MS = 2 * 60 * 60 * 1000;
+let activeCrashRescueExpiryTimeoutId = null;
+let burnoutPlanExpiryTimeoutId = null;
 
 const CRASH_RESCUE_PROTOCOLS = [
   {
@@ -2104,7 +2107,9 @@ function getInsightSeries(metricType) {
   if (metricType === "tasks") {
     const values = days.map((day) => {
       const dayKey = dateToKey(day);
-      const dayTasks = taskEntries.filter((entry) => dateToKey(entry.time) === dayKey);
+      const dayTasks = taskEntries.filter((entry) => (
+        !isTaskScheduledForFutureDate(entry) && getTaskDateKey(entry) === dayKey
+      ));
       if (!dayTasks.length) return 0;
       const completedCount = dayTasks.filter((entry) => !!entry.completed).length;
       return Math.round((completedCount / dayTasks.length) * 100);
@@ -2388,12 +2393,12 @@ function computeWeekMetrics(startDate, endDate) {
     waterByDay.set(dayKey, Number(entry) || 0);
   });
 
-  const tasksInPeriod = taskEntries.filter((entry) => {
-    const taskDate = toDateSafe(entry.time);
-    return isInRange(taskDate, startDate, endDate);
-  });
+  const tasksInPeriod = taskEntries.filter((entry) => (
+    !isTaskScheduledForFutureDate(entry)
+    && isInRange(getTaskAnalyticsDate(entry), startDate, endDate)
+  ));
   const completedInPeriod = tasksInPeriod.filter((entry) => !!entry.completed).length;
-  const taskDayKeys = new Set(tasksInPeriod.map((entry) => dateToKey(entry.time)).filter(Boolean));
+  const taskDayKeys = new Set(tasksInPeriod.map((entry) => getTaskDateKey(entry)).filter(Boolean));
 
   const rescuesInPeriod = rescueEvents.filter((entry) => isInRange(entry.time, startDate, endDate)).length;
   const rescueDayKeys = new Set(rescueEvents
@@ -2471,10 +2476,11 @@ function renderWeeklyGoalScorecard(currentStart, currentEnd) {
 
   const tasksDoneByDay = new Map();
   taskEntries.forEach((entry) => {
-    const taskDate = toDateSafe(entry.time);
+    if (isTaskScheduledForFutureDate(entry)) return;
+    const taskDate = getTaskAnalyticsDate(entry);
     if (!isInRange(taskDate, currentStart, currentEnd)) return;
     if (!entry.completed) return;
-    const dayKey = dateToKey(taskDate);
+    const dayKey = getTaskDateKey(entry);
     if (!dayKey) return;
     tasksDoneByDay.set(dayKey, (tasksDoneByDay.get(dayKey) || 0) + 1);
   });
@@ -2719,6 +2725,10 @@ async function loadWeeklyTargets(userId) {
 }
 
 function renderCrashRescuePlan() {
+  if (activeCrashRescue && dateToKey(activeCrashRescue.time) !== getTodayKey()) {
+    activeCrashRescue = null;
+    clearActiveCrashRescueExpiry();
+  }
   if (!crashRescuePlan) return;
   crashRescuePlan.innerHTML = "";
   const hasActiveRescue = !!(activeCrashRescue && !activeCrashRescue.completed);
@@ -2756,6 +2766,44 @@ function renderCrashRescuePlan() {
   });
 }
 
+function clearActiveCrashRescueExpiry() {
+  if (activeCrashRescueExpiryTimeoutId !== null) {
+    clearTimeout(activeCrashRescueExpiryTimeoutId);
+    activeCrashRescueExpiryTimeoutId = null;
+  }
+}
+
+function scheduleActiveCrashRescueExpiry() {
+  clearActiveCrashRescueExpiry();
+  if (!activeCrashRescue || activeCrashRescue.completed) return;
+  const rescueId = activeCrashRescue.id;
+  activeCrashRescueExpiryTimeoutId = setTimeout(() => {
+    activeCrashRescueExpiryTimeoutId = null;
+    if (activeCrashRescue?.id !== rescueId) return;
+    if (dateToKey(activeCrashRescue.time) !== getTodayKey()) activeCrashRescue = null;
+    renderCrashRescuePlan();
+    if (activeCrashRescue?.id === rescueId) scheduleActiveCrashRescueExpiry();
+  }, getMillisecondsUntilNextMidnight());
+}
+
+function clearBurnoutPlanExpiry() {
+  if (burnoutPlanExpiryTimeoutId !== null) {
+    clearTimeout(burnoutPlanExpiryTimeoutId);
+    burnoutPlanExpiryTimeoutId = null;
+  }
+}
+
+function scheduleBurnoutPlanExpiry() {
+  clearBurnoutPlanExpiry();
+  burnoutPlanExpiryTimeoutId = setTimeout(() => {
+    burnoutPlanExpiryTimeoutId = null;
+    if (!burnoutPlanActive) return;
+    burnoutPlanActive = false;
+    burnoutRecoveryCompletedSteps.clear();
+    updateBurnoutRadarUI();
+  }, WELLNESS_ACTION_STATE_TTL_MS);
+}
+
 async function toggleCrashRescueStep(stepIndex) {
   const user = auth.currentUser;
   const rescue = activeCrashRescue;
@@ -2777,6 +2825,7 @@ async function toggleCrashRescueStep(stepIndex) {
     rescue.updating = false;
     renderCrashRescuePlan();
     if (rescue.completed) {
+      clearActiveCrashRescueExpiry();
       activeCrashRescue = null;
       renderCrashRescuePlan();
       showToast("All done. Your reset checklist is clear.");
@@ -2793,6 +2842,7 @@ async function toggleCrashRescueStep(stepIndex) {
 async function loadRescueEvents(userId) {
   rescueEvents.length = 0;
   activeCrashRescue = null;
+  clearActiveCrashRescueExpiry();
   try {
     const snap = await getDocs(collection(db, "users", userId, "rescueEvents"));
     snap.docs.forEach((docSnap) => {
@@ -2814,8 +2864,13 @@ async function loadRescueEvents(userId) {
       });
     });
     activeCrashRescue = [...rescueEvents]
-      .filter((entry) => entry.steps.length && !entry.completed)
+      .filter((entry) => (
+        entry.steps.length
+        && !entry.completed
+        && dateToKey(entry.time) === getTodayKey()
+      ))
       .sort((left, right) => right.time.getTime() - left.time.getTime())[0] || null;
+    scheduleActiveCrashRescueExpiry();
   } catch (err) {
     notifyFirestoreError(err);
   }
@@ -3432,7 +3487,9 @@ async function loadHabitQuest(userId) {
 function getTodayCompletedTaskCount() {
   const todayKey = getTodayKey();
   const completedActiveTasks = taskEntries.filter((entry) => (
-    !!entry.completed && dateToKey(entry.completedAt || entry.time) === todayKey
+    !!entry.completed
+    && !isTaskScheduledForFutureDate(entry)
+    && dateToKey(entry.completedAt || entry.time) === todayKey
   )).length;
   const deletedCompletedTasks = wellnessTaskCompletionCache.dateKey === todayKey
     ? getWellnessTaskCacheGhostIds().length
@@ -3669,6 +3726,7 @@ function renderBurnoutRecoveryPlan(options = {}) {
     if (allDone) {
       showToast("Your recovery plan is complete. Take a moment to notice what you did.");
       burnoutPlanActive = false;
+      clearBurnoutPlanExpiry();
       burnoutRecoveryCompletedSteps.clear();
       updateBurnoutRadarUI();
     }
@@ -3676,6 +3734,7 @@ function renderBurnoutRecoveryPlan(options = {}) {
 }
 
 function updateBurnoutRadarUI() {
+  clearBurnoutPlanExpiry();
   if (!burnoutRadarDataReady) {
     burnoutRadarWarningActive = false;
     burnoutRadarCalculatedDateKey = "";
@@ -3765,6 +3824,7 @@ async function applyRecoverySchedule() {
   burnoutRecoveryPlan.push(...activePlan);
   burnoutRecoveryCompletedSteps.clear();
   burnoutPlanActive = true;
+  scheduleBurnoutPlanExpiry();
   if (burnoutWindowEl) burnoutWindowEl.innerText = "Your plan • One step at a time";
   if (burnoutReasonEl) burnoutReasonEl.innerText = "Take whichever steps feel useful, at a pace that works for you. No reminders were created.";
   renderBurnoutRecoveryPlan({ interactive: true });

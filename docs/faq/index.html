@@ -712,7 +712,7 @@
             already recorded. Reach 100 progress to earn support for one missed
             day. If it is available, one missed day will not break the count;
             missing two days in a row resets it when the streak is next checked
-            on a new GMT day. The app does not run a separate midnight timer,
+            on a new UTC day. The app does not run a separate midnight timer,
             so the card may update after the app loads. It shows when support
             is available or has covered a day.
           </p>
@@ -781,12 +781,23 @@
             one part of home, or taking a short change of scene. More can offer
             a purposeful workout, focused progress on a priority, or a few
             practical jobs. Plans can use your pending tasks where they fit.
-            You can change your energy level or select <em>Show another plan</em>;
+            You can change your energy level or select <em>Try another plan</em>;
             you do not need to complete every step or add a task first.
           </p>
           <p>
-            Your selected energy resets at 00:00 GMT each day. The card does
+            Your selected energy resets at 00:00 UTC each day. The card does
             not display a reset countdown.
+          </p>
+        </div>
+      </details>
+
+      <details class="faq-item">
+        <summary>How long does the gentle reset checklist stay active?</summary>
+        <div class="answer">
+          <p>
+            An unfinished checklist stays active until 00:00 UTC. At that
+            point, its active state clears and a new checklist can be started;
+            the card does not show a countdown.
           </p>
         </div>
       </details>
@@ -899,9 +910,9 @@
         <div class="answer">
           <p>
             Every mood check-in is saved and remains visible in your history.
-            If it repeats your latest mood check-in for the same day (00:00
-            through 23:59 GMT), it is not counted again in mood totals or
-            calculations. A new GMT day starts a fresh count.
+            If it repeats your latest mood check-in for the same UTC day
+            (00:00 to the next 00:00 UTC), it is not counted again in mood
+            totals or calculations. A new UTC day starts a fresh count.
           </p>
         </div>
       </details>
@@ -1092,6 +1103,18 @@
             If the task still appears pending, avoid repeatedly creating
             replacement tasks. Report the task's visible status and the
             action you took so the problem can be investigated.
+          </p>
+        </div>
+      </details>
+
+      <details class="faq-item">
+        <summary>Can I schedule a task for a later day?</summary>
+        <div class="answer">
+          <p>
+            Yes. Use the task's <strong>Schedule</strong> option to choose
+            tomorrow or the following day, using your device's local calendar.
+            A scheduled task stays muted and is excluded from today's task
+            count until its scheduled date arrives.
           </p>
         </div>
       </details>
@@ -2301,8 +2324,8 @@
             Yes. Current daily limits are 20 AI messages, 20 counted mood
             check-ins, 30 reminders, 50 tasks, 30 gratitude entries, 40 water
             entries, and 8 sleep entries. Repeating the latest mood on the same
-            GMT day does not use another counted check-in. Limits reset at
-            00:00 GMT.
+            UTC day does not use another counted check-in. Limits reset at
+            00:00 UTC.
           </p>
           <p>
             Clearing your app data does not reset daily usage limits. The app
@@ -2390,7 +2413,7 @@
   </div>
 
   <footer>
-    © <span id="year"></span> Lumevine. All rights reserved.
+    © <span id="year">2027</span> Lumevine. All rights reserved.
     <p>
       <a href="https://lumevine.runs-at.dev/privacy/" target="_blank" rel="noopener noreferrer">
         Privacy Policy

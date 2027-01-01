@@ -202,7 +202,8 @@ const FIRESTORE_SCHEMAS = {
       time: 'timestamp',
       scheduledStartAtMs: 'number',
       scheduledEndAtMs: 'number',
-      scheduleLabel: 'string'
+      scheduleLabel: 'string',
+      scheduledDateKey: 'string'
     }
   },
   reminders: {
@@ -210,7 +211,11 @@ const FIRESTORE_SCHEMAS = {
       text: 'string',
       minutes: 'number',
       targetAtMs: 'number',
-      createdAt: 'timestamp'
+      createdAt: 'timestamp',
+      scheduledForAtMs: 'number',
+      allowDuringQuietHours: 'boolean',
+      quietHoursDeferred: 'boolean',
+      quietHoursSnoozeDeferred: 'boolean'
     }
   },
   gratitudeLogs: {
@@ -1016,12 +1021,25 @@ const googleIdentityError = document.getElementById("googleIdentityError");
 const googleAuthButton = document.getElementById("googleAuthButton");
 const resetPasswordButton = document.getElementById("resetPasswordButton");
 const resendVerificationButton = document.getElementById("resendVerificationButton");
+const emailVerificationGate = document.getElementById("emailVerificationGate");
+const emailVerificationGateStatus = document.getElementById("emailVerificationGateStatus");
+const emailVerificationSendButton = document.getElementById("emailVerificationSendButton");
+const emailVerificationCheckButton = document.getElementById("emailVerificationCheckButton");
+const emailVerificationResultModal = document.getElementById("emailVerificationResultModal");
+const emailVerificationResultIcon = document.getElementById("emailVerificationResultIcon");
+const emailVerificationResultEyebrow = document.getElementById("emailVerificationResultEyebrow");
+const emailVerificationResultTitle = document.getElementById("emailVerificationResultTitle");
+const emailVerificationResultMessage = document.getElementById("emailVerificationResultMessage");
+const emailVerificationResultAction = document.getElementById("emailVerificationResultAction");
 const splash = document.getElementById("splash");
 const signInModal = document.getElementById("signInModal");
 const dashboard = document.querySelector(".dashboard");
 const accountBtn = document.getElementById("accountBtn");
 const accountOverlay = document.getElementById("accountOverlay");
 const accountPanel = document.getElementById("accountPanel");
+const ACCOUNT_SHORTCUT_COLLAPSE_DELAY_MS = 600;
+let accountShortcutsCollapseTimeoutId = null;
+let keyboardShortcutsExpanded = false;
 const accountTabButtons = Array.from(document.querySelectorAll(".account-tab-btn"));
 const accountTabPanels = Array.from(document.querySelectorAll(".account-tab-panel"));
 const friendsTabBtn = accountTabButtons.find((buttonEl) => String(buttonEl?.dataset?.accountTab || "").trim().toLowerCase() === "friends") || null;
@@ -1319,7 +1337,6 @@ const accountDisplayName = document.getElementById("accountDisplayName");
 const accountDisplayNameError = document.getElementById("accountDisplayNameError");
 const editDisplayNameBtn = document.getElementById("editDisplayNameBtn");
 const accountEmail = document.getElementById("accountEmail");
-const accountVerifyStatus = document.getElementById("accountVerifyStatus");
 const accountResetPasswordStatus = document.getElementById("accountResetPasswordStatus");
 const accountUid = document.getElementById("accountUid");
 const clearDataBtn = document.getElementById("clearDataBtn");
@@ -1389,10 +1406,6 @@ const sleepResult = document.getElementById("sleepResult");
 const bedtimeReminderModal = document.getElementById("bedtimeReminderModal");
 const bedtimeReminderPreview = document.getElementById("bedtimeReminderPreview");
 const wellnessMusicFrame = document.getElementById("wellnessMusicFrame");
-const futureTask = document.getElementById("futureTask");
-const timeMirror = document.getElementById("timeMirror");
-const timeMirrorClearBtn = document.getElementById("timeMirrorClearBtn");
-const timeMirrorCheckBtn = document.getElementById("timeMirrorCheckBtn");
 const quoteDisplay = document.getElementById("quoteDisplay");
 const gratitudeInput = document.getElementById("gratitudeInput");
 const gratitudeSaveBtn = document.getElementById("gratitudeSaveBtn");
@@ -1682,6 +1695,47 @@ function appPrompt(message, defaultValue = "", options = {}) {
   return showAppDialog(message, { ...options, type: "prompt", defaultValue });
 }
 
+let popupScrollLockActive = false;
+let popupScrollLockScrollY = 0;
+let popupScrollLockSyncQueued = false;
+const popupScrollLockSelector = '[id$="Modal"], [id$="modal"], [aria-modal="true"], #emailVerificationGate, #accountOverlay, #clearDataLock';
+
+function syncPopupScrollLock() {
+  const shouldLock = Array.from(document.querySelectorAll(popupScrollLockSelector))
+    .some((popup) => popup.getClientRects().length > 0
+      && getComputedStyle(popup).visibility !== "hidden");
+  if (shouldLock === popupScrollLockActive || !document.body) return;
+  popupScrollLockActive = shouldLock;
+  if (shouldLock) {
+    popupScrollLockScrollY = window.scrollY;
+    document.body.style.setProperty("--app-popup-scroll-lock-top", `-${popupScrollLockScrollY}px`);
+    document.documentElement.classList.add("popup-scroll-locked");
+    document.body.classList.add("popup-scroll-locked");
+    return;
+  }
+  document.documentElement.classList.remove("popup-scroll-locked");
+  document.body.classList.remove("popup-scroll-locked");
+  document.body.style.removeProperty("--app-popup-scroll-lock-top");
+  window.scrollTo(0, popupScrollLockScrollY);
+}
+
+function schedulePopupScrollLockSync() {
+  if (popupScrollLockSyncQueued) return;
+  popupScrollLockSyncQueued = true;
+  queueMicrotask(() => {
+    popupScrollLockSyncQueued = false;
+    syncPopupScrollLock();
+  });
+}
+
+new MutationObserver(schedulePopupScrollLockSync).observe(document.documentElement, {
+  subtree: true,
+  childList: true,
+  attributes: true,
+  attributeFilter: ["class", "style", "hidden", "aria-hidden"]
+});
+schedulePopupScrollLockSync();
+
 appDialogConfirmBtn?.addEventListener("click", () => closeAppDialog(true));
 appDialogCancelBtn?.addEventListener("click", () => closeAppDialog(false));
 appDialogModal?.addEventListener("keydown", appDialogKeydown);
@@ -1894,6 +1948,10 @@ function toggleAccountPanel() {
     return;
   }
 
+  if (accountShortcutsCollapseTimeoutId) {
+    clearTimeout(accountShortcutsCollapseTimeoutId);
+    accountShortcutsCollapseTimeoutId = null;
+  }
   accountPanel.style.display = "block";
   accountOverlay.style.display = "block";
   ensureAppBackGuardState("account-panel", true);
@@ -1909,7 +1967,15 @@ function toggleAccountPanel() {
 
 function closeAccountPanel() {
   if (!accountPanel || !accountOverlay) return;
-  if (accountPanel.style.display === "block") discardReminderQuietHoursDraft();
+  if (accountPanel.style.display === "block") {
+    discardReminderQuietHoursDraft();
+    if (accountShortcutsCollapseTimeoutId) clearTimeout(accountShortcutsCollapseTimeoutId);
+    accountShortcutsCollapseTimeoutId = setTimeout(() => {
+      accountShortcutsCollapseTimeoutId = null;
+      keyboardShortcutsExpanded = false;
+      renderKeyboardShortcutsBox();
+    }, ACCOUNT_SHORTCUT_COLLAPSE_DELAY_MS);
+  }
   accountPanel.style.display = "none";
   accountOverlay.style.display = "none";
   accountPanel.scrollTop = 0;
@@ -1976,7 +2042,6 @@ function updateAccountPanel(user) {
     if (accountDisplayName) accountDisplayName.innerText = "-";
     setAccountDisplayNameError("");
     if (accountEmail) accountEmail.innerText = "-";
-    if (accountVerifyStatus) accountVerifyStatus.innerText = "-";
     if (accountUid) accountUid.innerText = "-";
     if (clearDataBtn) {
       clearDataBtn.disabled = true;
@@ -2009,8 +2074,6 @@ function updateAccountPanel(user) {
       || fallbackName;
   }
   if (accountEmail) accountEmail.innerText = user.email || "Not available";
-  const isVerifiedForDisplay = !!user.emailVerified || isGoogleAccount;
-  if (accountVerifyStatus) accountVerifyStatus.innerText = isVerifiedForDisplay ? "Verified ✅" : "Not verified ⚠️";
   if (accountUid) accountUid.innerText = user.uid || "Not available";
   updateAccountPasswordResetCooldownTicker();
   setAccountDisplayNameError("");
@@ -2296,14 +2359,6 @@ if (addFriendEmailInput) {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     event.preventDefault();
     void submitAddFriendRequest();
-  });
-}
-
-if (futureTask) {
-  futureTask.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
-    event.preventDefault();
-    void timeTraveller();
   });
 }
 
@@ -2787,8 +2842,6 @@ async function clearAllAccountData() {
     renderFriendMetricCardInsights();
     waterProgress.innerText = "";
     sleepResult.innerText = "";
-    if (timeMirror) timeMirror.innerHTML = "";
-    setTimeMirrorClearButtonState(false);
     bedtimeSettings = { timeText: "", enabled: false };
     bedtimeReminderLastTriggeredKey = "";
     bedtimeInputTouchedSinceSync = false;
@@ -2924,16 +2977,11 @@ try {
             hideSplash();
             return;
           }
-          const verificationError = document.getElementById("signInError");
-          if (verificationError) {
-            verificationError.style.display = "block";
-            verificationError.style.color = "#ff6b6b";
-            verificationError.innerText = "Please verify your email before signing in.";
+          if (!user.emailVerified && !isGoogleProviderUser(user)) {
+            openEmailVerificationGate(user);
+            hideSplash();
+            return;
           }
-          await signOut(auth);
-          hideDashboardLoadingShell();
-          hideSplash();
-          return;
         }
 
         if (lastAuthenticatedUserId && lastAuthenticatedUserId !== user.uid) {
@@ -2976,6 +3024,10 @@ try {
         }
         hideSplash();
       } else {
+        if (emailVerificationGate) emailVerificationGate.style.display = "none";
+        if (emailVerificationResultModal) emailVerificationResultModal.style.display = "none";
+        emailVerificationGateUserId = "";
+        verificationEmailSentForGate = false;
         hideDashboardLoadingShell();
         hideSplash();
         authenticatedSessionInitializationUserId = "";
@@ -3052,8 +3104,6 @@ try {
         clearAllReminderTimers();
         waterProgress.innerText = "";
         sleepResult.innerText = "";
-        if (timeMirror) timeMirror.innerHTML = "";
-        setTimeMirrorClearButtonState(false);
         if (bedtimeTimeInput) bedtimeTimeInput.value = "";
         setBedtimeInputError("");
         setWellnessScorePendingDisplay();
@@ -3959,6 +4009,10 @@ function hideDashboardLoadingShell() {
 function recoverAuthenticatedShell(user) {
   const activeUserId = String(user?.uid || '').trim();
   if (!activeUserId || auth.currentUser?.uid !== activeUserId) return;
+  if (!isGoogleProviderUser(user) && !user.emailVerified) {
+    openEmailVerificationGate(user);
+    return;
+  }
   if (signInModal) signInModal.style.display = 'none';
   showDashboardLoadingShell();
   if (accountBtn) accountBtn.style.display = 'block';
@@ -3974,7 +4028,9 @@ function recoverIfAuthenticatedShellIsStuck(reason, error) {
     || dashboard?.classList?.contains('preload-shell');
   const intentionalGateOpen = tosModal?.style?.display === 'flex'
     || themeSetupModal?.style?.display === 'flex'
-    || googleIdentityModal?.style?.display === 'flex';
+    || googleIdentityModal?.style?.display === 'flex'
+    || emailVerificationGate?.style?.display === 'grid'
+    || emailVerificationResultModal?.style?.display === 'grid';
   if (!user?.uid || !dashboardIsPreloading || intentionalGateOpen) return;
   structuredLog('error', reason, error?.message || String(error || 'Startup failure'), { userId: user.uid });
   recoverAuthenticatedShell(user);
@@ -4014,7 +4070,7 @@ async function initializeAuthenticatedSessionCore(user) {
   if (!sessionUserId) return;
   if (!isGoogleProviderUser(user) && !user.emailVerified) {
     structuredLog("warn", "auth.session_unverified", "Blocked unverified email session", { userId: sessionUserId });
-    await signOut(auth);
+    openEmailVerificationGate(user);
     return;
   }
   startFirestoreConnectivityMonitor(sessionUserId);
@@ -4414,7 +4470,6 @@ if (googleIdentityPasswordInput) {
 
 let verificationCooldownTimer = null;
 let verificationCooldownRemaining = 0;
-const VERIFICATION_AUTO_RESEND_WINDOW_MS = 10 * 60 * 1000;
 const AUTH_BACKOFF_FAIL_THRESHOLD = 3;
 const AUTH_SIGNIN_BACKOFF_FAIL_THRESHOLD = 7;
 const AUTH_BACKOFF_BASE_MS = 15 * 1000;
@@ -4447,7 +4502,7 @@ const CARD_SHORTCUTS = [
   { cardIndex: 6, keys: ["h", "y"], label: "Hydration" },
   { cardIndex: 7, keys: ["g", "p"], label: "Grocery Planning" },
   { cardIndex: 8, keys: ["m", "u"], label: "Music for a Moment" },
-  { cardIndex: 9, keys: ["f", "r"], label: "Future Self Reflection" },
+  { cardIndex: 9, keys: ["f", "s"], label: "Focus Sprint" },
   { cardIndex: 10, keys: ["w", "c"], label: "Words to Carry With You" },
   { cardIndex: 11, keys: ["g", "j"], label: "Gratitude Journal" },
   { cardIndex: 12, keys: ["s", "d"], label: "A Small Daily Invitation" },
@@ -4597,9 +4652,15 @@ let authenticatedShellReadyAtMs = 0;
 setInterval(() => {
   const user = auth.currentUser;
   if (!user?.uid || !authenticatedShellReadyAtMs || lastAuthenticatedUserId !== user.uid) return;
+  if (!isGoogleProviderUser(user) && !user.emailVerified) {
+    openEmailVerificationGate(user);
+    return;
+  }
   const intentionalGateOpen = tosModal?.style?.display === 'flex'
     || themeSetupModal?.style?.display === 'flex'
-    || googleIdentityModal?.style?.display === 'flex';
+    || googleIdentityModal?.style?.display === 'flex'
+    || emailVerificationGate?.style?.display === 'grid'
+    || emailVerificationResultModal?.style?.display === 'grid';
   if (intentionalGateOpen) return;
   const shellMissing = dashboard?.style?.display === 'none'
     || accountBtn?.style?.display === 'none';
@@ -4691,8 +4752,6 @@ function getShortcutOverviewText() {
     .join("");
 }
 
-let keyboardShortcutsExpanded = false;
-
 function toggleKeyboardShortcutsVisibility() {
   keyboardShortcutsExpanded = !keyboardShortcutsExpanded;
   renderKeyboardShortcutsBox();
@@ -4747,12 +4806,6 @@ function markVerificationSentNow(email) {
   try {
     localStorage.setItem(getVerificationSentStorageKey(email), String(Date.now()));
   } catch (_) {}
-}
-
-function canAutoResendVerification(email) {
-  const lastSentMs = getVerificationLastSentMs(email);
-  if (!lastSentMs) return true;
-  return (Date.now() - lastSentMs) >= VERIFICATION_AUTO_RESEND_WINDOW_MS;
 }
 
 function getAuthBackoffStorageKey(scope, identifier) {

@@ -57,6 +57,6 @@ Wellness scores, mood-risk estimates, burnout forecasts, trends, and suggested r
 
 These estimates may be incomplete, inaccurate, or out of date. They are not medical assessments, diagnoses, or treatment recommendations, and are not a substitute for advice from a qualified healthcare professional. Do not use them to make medical decisions. If you have health concerns, seek advice from a qualified professional.
 
-All rights reserved. Unauthorized copying, distribution, or commercial use is strictly prohibited.
+© 2027 Lumevine. All rights reserved. Unauthorized copying, distribution, or commercial use is strictly prohibited.
 
 You can view the Privacy Policy at https://divyankg26.github.io/privacypolicy.

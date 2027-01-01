@@ -1,0 +1,700 @@
+:root{
+  --app-bg:#17083e;
+  --app-glow-one:rgba(218,72,190,.34);
+  --app-glow-two:rgba(54,197,235,.3);
+  --primary:#f17acb;
+  --accent:#78dfff;
+  --surface-1:rgba(255,255,255,.09);
+  --surface-2:rgba(255,255,255,.15);
+  --surface-dark:rgba(20,12,52,.48);
+  --border-soft:rgba(255,255,255,.2);
+  --glass:rgba(255,255,255,.12);
+  --glass-strong:rgba(255,255,255,.18);
+  --text:#fbf8ff;
+  --button-start:#725070;
+  --button-end:#5c5a80;
+}
+
+:root[data-theme="mist"]{
+  --app-bg:#0b2852;
+  --app-glow-one:rgba(71,137,245,.34);
+  --app-glow-two:rgba(51,218,222,.28);
+  --primary:#8ecbff;
+  --accent:#8af0eb;
+  --button-start:#486c8e;
+  --button-end:#43777c;
+}
+
+:root[data-theme="moss"]{
+  --app-bg:#103a37;
+  --app-glow-one:rgba(70,179,143,.34);
+  --app-glow-two:rgba(202,207,89,.23);
+  --primary:#a2ead0;
+  --accent:#d8ef9b;
+  --button-start:#486d5f;
+  --button-end:#65794e;
+}
+
+html,
+body{
+  background-color:var(--app-bg);
+  background-image:
+    radial-gradient(ellipse at 14% 10%,var(--app-glow-one),transparent 38%),
+    radial-gradient(ellipse at 88% 76%,var(--app-glow-two),transparent 38%),
+    linear-gradient(128deg,#160735 0%,var(--app-bg) 47%,#102f57 100%);
+  background-attachment:fixed;
+}
+
+:root[data-theme="mist"] body{
+  background-image:
+    radial-gradient(ellipse at 14% 10%,var(--app-glow-one),transparent 38%),
+    radial-gradient(ellipse at 88% 76%,var(--app-glow-two),transparent 38%),
+    linear-gradient(128deg,#092451 0%,var(--app-bg) 50%,#075567 100%);
+}
+
+:root[data-theme="moss"] body{
+  background-image:
+    radial-gradient(ellipse at 14% 10%,var(--app-glow-one),transparent 38%),
+    radial-gradient(ellipse at 88% 76%,var(--app-glow-two),transparent 38%),
+    linear-gradient(128deg,#0b302f 0%,var(--app-bg) 50%,#315638 100%);
+}
+
+header.app-brand-header{
+  display:flex;
+  justify-content:center;
+  box-sizing:border-box;
+  margin:16px auto 0;
+  padding:8px 72px;
+  color:var(--text);
+  text-align:center;
+  background:transparent;
+  border:0;
+  box-shadow:none;
+}
+
+.app-brand-name{
+  display:block;
+  color:#fff;
+  font-size:22px;
+  font-weight:800;
+  letter-spacing:-.045em;
+}
+
+header.app-brand-header p{
+  margin:3px 0 0;
+  color:rgba(255,255,255,.72);
+  font-size:12px;
+  letter-spacing:.015em;
+}
+
+body:has(.dashboard[style*="display: grid"]:not(.preload-shell)) > .app-brand-header{
+  display:none;
+}
+
+#signInModal,
+#googleIdentityModal{
+  background:rgba(13,6,35,.3);
+  backdrop-filter:blur(12px);
+  -webkit-backdrop-filter:blur(12px);
+}
+
+#signInModal .modal-content,
+#googleIdentityModal .modal-content{
+  width:min(420px,calc(100% - 32px));
+  box-sizing:border-box;
+  padding:34px 32px 30px;
+  border:1px solid rgba(255,255,255,.24);
+  border-radius:28px;
+  background:
+    radial-gradient(ellipse at 100% 0,rgba(255,255,255,.16),transparent 45%),
+    linear-gradient(150deg,rgba(255,255,255,.17),rgba(255,255,255,.08));
+  box-shadow:0 28px 80px rgba(5,2,24,.38),inset 0 1px 0 rgba(255,255,255,.2);
+  backdrop-filter:blur(24px);
+  -webkit-backdrop-filter:blur(24px);
+}
+
+#signInModal .modal-content h2,
+#googleIdentityModal .modal-content h2{
+  margin:0 0 16px;
+  color:#fff;
+  font-size:21px;
+  letter-spacing:-.02em;
+}
+
+#signInModal .modal-content input,
+#googleIdentityModal .modal-content input{
+  min-height:46px;
+  border:1px solid rgba(255,255,255,.18);
+  background:rgba(255,255,255,.11);
+  color:#fff;
+}
+
+#signInModal .modal-content input::placeholder,
+#googleIdentityModal .modal-content input::placeholder{
+  color:rgba(255,255,255,.65);
+}
+
+#signInModal .modal-content button,
+#googleIdentityModal .modal-content button{
+  min-height:44px;
+  border:1px solid rgba(255,255,255,.14);
+  border-radius:14px;
+  background:linear-gradient(135deg,var(--button-start),var(--button-end));
+  box-shadow:0 8px 22px rgba(9,4,31,.18);
+}
+
+#signInModal .modal-content .google-btn,
+#googleIdentityCancelBtn{
+  background:rgba(255,255,255,.14) !important;
+}
+
+#signInModal .modal-content p{
+  color:rgba(255,255,255,.8);
+}
+
+#accountBtn{
+  right:28px;
+  top:22px;
+  border-color:rgba(255,255,255,.3);
+  border-radius:16px;
+  background:rgba(255,255,255,.13);
+  box-shadow:0 10px 26px rgba(8,3,30,.2),inset 0 1px 0 rgba(255,255,255,.16);
+  backdrop-filter:blur(18px);
+  -webkit-backdrop-filter:blur(18px);
+}
+
+.dashboard:not(.preload-shell){
+  display:grid;
+  grid-template-columns:224px minmax(0,1fr);
+  align-items:start;
+  gap:24px;
+  box-sizing:border-box;
+  width:min(100%,1600px);
+  margin:0 auto;
+  padding:24px 28px 64px;
+}
+
+.dashboard.preload-shell .app-sidebar,
+.dashboard.preload-shell .app-dashboard-main{
+  display:none !important;
+}
+
+.app-sidebar{
+  position:sticky;
+  top:20px;
+  display:flex;
+  min-width:0;
+  min-height:calc(100vh - 40px);
+  flex-direction:column;
+  box-sizing:border-box;
+  padding:22px 14px 18px;
+  border:1px solid rgba(255,255,255,.2);
+  border-radius:26px;
+  background:
+    linear-gradient(155deg,rgba(255,255,255,.15),rgba(255,255,255,.065)),
+    rgba(24,12,60,.34);
+  box-shadow:0 24px 60px rgba(7,3,26,.2),inset 0 1px 0 rgba(255,255,255,.12);
+  backdrop-filter:blur(24px);
+  -webkit-backdrop-filter:blur(24px);
+}
+
+.app-sidebar-brand{
+  padding:2px 12px 20px;
+  color:#fff;
+  font-size:20px;
+  font-weight:850;
+  letter-spacing:-.05em;
+}
+
+.app-sidebar-label,
+.app-dashboard-kicker{
+  margin:0 12px 10px;
+  color:rgba(255,255,255,.56);
+  font-size:10px;
+  font-weight:800;
+  letter-spacing:.16em;
+}
+
+.app-sidebar-nav{
+  display:grid;
+  gap:6px;
+}
+
+.app-view-button{
+  display:flex;
+  width:100%;
+  min-height:46px;
+  align-items:center;
+  gap:12px;
+  box-sizing:border-box;
+  padding:10px 12px;
+  border:1px solid transparent;
+  border-radius:14px;
+  background:transparent;
+  color:rgba(255,255,255,.76);
+  font-size:13px;
+  font-weight:650;
+  letter-spacing:0;
+  text-align:left;
+  box-shadow:none;
+  transition:background .18s ease,border-color .18s ease,color .18s ease,transform .18s ease;
+}
+
+.app-view-button::after{
+  display:none;
+}
+
+.app-view-button svg{
+  width:19px;
+  height:19px;
+  flex:0 0 auto;
+  fill:none;
+  stroke:currentColor;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+  stroke-width:1.7;
+}
+
+.app-view-button:hover:not(:disabled){
+  transform:translateX(2px);
+  border-color:rgba(255,255,255,.12);
+  background:rgba(255,255,255,.08);
+  color:#fff;
+  filter:none;
+  box-shadow:none;
+}
+
+.app-view-button[aria-current="page"]{
+  border-color:rgba(255,255,255,.2);
+  background:linear-gradient(110deg,rgba(255,255,255,.19),rgba(255,255,255,.075));
+  color:#fff;
+  box-shadow:inset 3px 0 0 var(--primary),0 8px 22px rgba(8,3,27,.12);
+}
+
+.app-view-button:focus-visible{
+  outline:2px solid var(--accent);
+  outline-offset:2px;
+}
+
+.app-sidebar-footer{
+  margin:auto 12px 0;
+  padding-top:20px;
+  color:rgba(255,255,255,.55);
+  font-size:11px;
+}
+
+.app-dashboard-main{
+  grid-column:2;
+  min-width:0;
+}
+
+.app-dashboard-heading{
+  display:flex;
+  min-height:88px;
+  align-items:center;
+  justify-content:space-between;
+  margin:0 0 18px;
+  padding:4px 4px 0;
+}
+
+.app-dashboard-kicker{
+  margin:0 0 7px;
+  color:var(--accent);
+}
+
+.app-dashboard-heading h1{
+  margin:0;
+  color:#fff;
+  font-size:clamp(25px,3vw,36px);
+  font-weight:760;
+  letter-spacing:-.045em;
+  line-height:1.08;
+}
+
+.app-dashboard-heading [data-app-view-description]{
+  margin:8px 0 0;
+  color:rgba(255,255,255,.68);
+  font-size:13px;
+  line-height:1.5;
+}
+
+.app-dashboard-grid{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  align-items:start;
+  gap:18px;
+}
+
+.app-dashboard-grid[data-active-view="today"]{
+  grid-template-columns:minmax(0,1fr);
+}
+
+.app-dashboard-grid > .card[hidden]{
+  display:none !important;
+}
+
+.app-dashboard-grid > .card{
+  min-width:0;
+  border:1px solid rgba(255,255,255,.2);
+  border-radius:23px;
+  background:
+    radial-gradient(ellipse at 100% 0,rgba(255,255,255,.09),transparent 46%),
+    linear-gradient(145deg,rgba(255,255,255,.135),rgba(255,255,255,.065));
+  box-shadow:0 18px 44px rgba(6,3,26,.18),inset 0 1px 0 rgba(255,255,255,.1);
+  backdrop-filter:blur(20px);
+  -webkit-backdrop-filter:blur(20px);
+}
+
+.app-dashboard-grid > .card:hover{
+  border-color:rgba(255,255,255,.3);
+  box-shadow:0 21px 46px rgba(6,3,26,.21),inset 0 1px 0 rgba(255,255,255,.13);
+}
+
+.app-dashboard-grid > .dashboard-focus-card{
+  grid-column:1 / -1;
+  border-color:rgba(255,255,255,.28);
+  background:
+    radial-gradient(ellipse at 94% 0,rgba(120,223,255,.16),transparent 42%),
+    linear-gradient(125deg,rgba(255,255,255,.18),rgba(255,255,255,.07));
+}
+
+.app-dashboard-grid .card h2{
+  color:var(--primary);
+  font-size:20px;
+  letter-spacing:-.02em;
+}
+
+.app-dashboard-grid .micro-tip,
+.app-dashboard-grid .soft-note,
+.app-dashboard-grid .reset-hint,
+.app-dashboard-grid .friend-card-note{
+  color:rgba(255,255,255,.68);
+}
+
+.app-dashboard-grid input,
+.app-dashboard-grid select,
+.app-dashboard-grid textarea,
+#accountPanel input,
+#accountPanel select,
+#accountPanel textarea{
+  border:1px solid rgba(255,255,255,.18);
+  border-radius:12px;
+  background:rgba(13,8,38,.28);
+  color:#fff;
+}
+
+.app-dashboard-grid input::placeholder,
+.app-dashboard-grid textarea::placeholder,
+#accountPanel input::placeholder,
+#accountPanel textarea::placeholder{
+  color:rgba(255,255,255,.58);
+}
+
+.app-dashboard-grid select option,
+#accountPanel select option{
+  background:#24184d;
+  color:#fff;
+}
+
+.app-dashboard-grid button:not(.app-view-button):not(.task-schedule-trigger):not(.focus-sprint-secondary):not(.spotify-playlist-secondary):not(.water-clear-btn):not(.wellness-info-btn):not(.ai-clear-btn):not(.routine-clear-btn),
+#accountPanel button:not(.account-tab-btn):not(.theme-choice),
+.app-dialog-modal button:not([class]),
+#tosModal button:not([class]){
+  border-radius:12px;
+  background:linear-gradient(135deg,var(--button-start),var(--button-end));
+  color:#fff;
+}
+
+.app-dashboard-grid button:not(.app-view-button):not(.task-schedule-trigger):not(.focus-sprint-secondary):not(.spotify-playlist-secondary):not(.water-clear-btn):not(.wellness-info-btn):not(.ai-clear-btn):not(.routine-clear-btn):hover:not(:disabled),
+#accountPanel button:not(.account-tab-btn):not(.theme-choice):hover:not(:disabled),
+.app-dialog-modal button:not([class]):hover:not(:disabled),
+#tosModal button:not([class]):hover:not(:disabled){
+  filter:brightness(1.08);
+}
+
+.app-dashboard-grid .task-input-group{
+  grid-template-columns:minmax(0,12rem) auto auto;
+  justify-content:start;
+}
+
+.app-dashboard-grid .task-input-group input{
+  width:100%;
+  max-width:12rem;
+  box-sizing:border-box;
+}
+
+body button:not(.theme-choice):not(.app-view-button){
+  --primary:var(--button-start);
+  --accent:var(--button-end);
+}
+
+.app-dashboard-grid .dashboard-focus-card{
+  padding:22px 24px;
+}
+
+.dashboard-focus-card .dashboard-focus-prompt,
+.dashboard-focus-card .day-progress-note{
+  color:rgba(255,255,255,.64);
+}
+
+.dashboard-focus-card .dashboard-focus-state{
+  border-color:rgba(255,255,255,.2);
+  background:rgba(255,255,255,.08);
+  color:rgba(255,255,255,.82);
+}
+
+.dashboard-focus-card .dashboard-metric-row{
+  grid-template-columns:repeat(2,minmax(0,1fr));
+}
+
+.dashboard-focus-card .dashboard-focus-action{
+  font-size:15px;
+  line-height:1.45;
+}
+
+.dashboard-focus-card .dashboard-priorities{
+  margin-top:14px;
+  padding-top:12px;
+  border-top:1px solid rgba(255,255,255,.14);
+}
+
+.dashboard-focus-card .dashboard-priorities summary{
+  cursor:pointer;
+  list-style:none;
+}
+
+.dashboard-focus-card .dashboard-priorities summary::-webkit-details-marker{
+  display:none;
+}
+
+.dashboard-focus-card .dashboard-priorities summary::after{
+  float:right;
+  content:"+";
+  color:var(--accent);
+  font-size:16px;
+  line-height:1;
+}
+
+.dashboard-focus-card .dashboard-priorities[open] summary::after{
+  content:"−";
+}
+
+#accountPanel{
+  border:1px solid rgba(255,255,255,.22);
+  border-radius:26px;
+  background:
+    radial-gradient(ellipse at 100% 0,rgba(255,255,255,.12),transparent 48%),
+    linear-gradient(150deg,rgba(43,27,82,.96),rgba(20,15,50,.96));
+  box-shadow:0 26px 74px rgba(5,2,20,.4),inset 0 1px 0 rgba(255,255,255,.1);
+  backdrop-filter:blur(24px);
+  -webkit-backdrop-filter:blur(24px);
+}
+
+#accountPanel .account-transfer-box{
+  border-color:rgba(255,255,255,.15);
+  background:rgba(255,255,255,.055);
+}
+
+#accountPanel .account-title,
+#accountPanel .account-subtitle,
+#accountPanel .account-row{
+  color:#fff;
+}
+
+#tosModal,
+#importTransferModal,
+#addFriendModal,
+#reverseFriendRequestModal,
+#reportRedirectConfirmModal,
+#emailVerificationGate,
+#emailVerificationResultModal,
+.app-dialog-modal{
+  background:rgba(10,5,32,.58);
+  backdrop-filter:blur(14px);
+  -webkit-backdrop-filter:blur(14px);
+}
+
+.import-transfer-card,
+.email-verification-card,
+.email-verification-result-card,
+.clear-data-lock-card,
+.welcome-guide-card{
+  border:1px solid rgba(255,255,255,.22);
+  border-radius:25px;
+  background:
+    radial-gradient(ellipse at 100% 0,rgba(255,255,255,.12),transparent 48%),
+    linear-gradient(150deg,rgba(43,27,82,.97),rgba(20,15,50,.97));
+  box-shadow:0 28px 80px rgba(4,2,18,.42),inset 0 1px 0 rgba(255,255,255,.1);
+  color:#fff;
+}
+
+.import-transfer-card h3,
+.email-verification-card h2,
+.email-verification-result-card h2,
+.welcome-guide-card h2,
+.welcome-guide-card h3{
+  color:#fff;
+}
+
+.import-transfer-note,
+.email-verification-intro,
+.email-verification-result-card > p:not(.email-verification-eyebrow){
+  color:rgba(255,255,255,.75);
+}
+
+.import-transfer-card input,
+.import-transfer-card select,
+.app-dialog-card input,
+.app-dialog-card select,
+.app-dialog-card textarea{
+  border:1px solid rgba(255,255,255,.18);
+  border-radius:12px;
+  background:rgba(8,5,30,.3);
+  color:#fff;
+}
+
+.import-transfer-card input::placeholder,
+.app-dialog-card input::placeholder,
+.app-dialog-card textarea::placeholder{
+  color:rgba(255,255,255,.55);
+}
+
+@media (max-width:1050px){
+  .dashboard:not(.preload-shell){
+    grid-template-columns:194px minmax(0,1fr);
+    gap:18px;
+    padding-inline:18px;
+  }
+
+  .app-sidebar{
+    padding-inline:10px;
+  }
+
+  .dashboard-focus-card .dashboard-metric-row{
+    grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+}
+
+@media (max-width:760px){
+  header.app-brand-header{
+    justify-content:flex-start;
+    margin:10px 14px 0;
+    padding:8px 62px 8px 6px;
+    text-align:left;
+  }
+
+  @media (max-width:520px){
+    .app-dashboard-grid .task-input-group{
+      grid-template-columns:repeat(2,minmax(0,1fr));
+    }
+
+    .app-dashboard-grid .task-input-group input{
+      max-width:none;
+      grid-column:1 / -1;
+    }
+
+    .app-dashboard-grid .task-input-group button{
+      width:100%;
+    }
+  }
+
+  .app-brand-name{
+    font-size:20px;
+  }
+
+  header.app-brand-header p{
+    font-size:11px;
+  }
+
+  #accountBtn{
+    top:12px;
+    right:14px;
+  }
+
+  .dashboard:not(.preload-shell){
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    gap:14px;
+    padding:10px 12px calc(112px + env(safe-area-inset-bottom));
+  }
+
+  .app-sidebar{
+    position:fixed;
+    z-index:5;
+    inset:auto 10px calc(10px + env(safe-area-inset-bottom));
+    min-height:0;
+    padding:7px;
+    border-radius:20px;
+  }
+
+  .app-sidebar-brand,
+  .app-sidebar-label,
+  .app-sidebar-footer{
+    display:none;
+  }
+
+  .app-sidebar-nav{
+    grid-template-columns:repeat(5,minmax(0,1fr));
+    gap:3px;
+  }
+
+  .app-view-button{
+    min-width:0;
+    min-height:52px;
+    flex-direction:column;
+    justify-content:center;
+    gap:3px;
+    padding:5px 2px;
+    border-radius:14px;
+    font-size:10px;
+    text-align:center;
+  }
+
+  .app-view-button[aria-current="page"]{
+    box-shadow:inset 0 2px 0 var(--primary);
+  }
+
+  .app-view-button:hover:not(:disabled){
+    transform:translateY(-1px);
+  }
+
+  .app-dashboard-main{
+    grid-column:1;
+  }
+
+  .app-dashboard-heading{
+    min-height:78px;
+    margin-bottom:12px;
+    padding-inline:4px;
+  }
+
+  .app-dashboard-grid{
+    grid-template-columns:minmax(0,1fr);
+    gap:14px;
+  }
+
+  .app-dashboard-grid > .dashboard-focus-card{
+    grid-column:1;
+  }
+
+  .app-dashboard-grid > .card{
+    border-radius:20px;
+  }
+}
+
+@media (prefers-reduced-motion:reduce){
+  .app-view-button{
+    transition:none;
+  }
+}
+
+::-webkit-scrollbar{
+  width:8px;
+}
+
+::-webkit-scrollbar-thumb{
+  border:2px solid transparent;
+  border-radius:999px;
+  background:rgba(255,255,255,.3);
+  background-clip:padding-box;
+}
