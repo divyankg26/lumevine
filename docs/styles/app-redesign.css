@@ -378,6 +378,10 @@ body:has(.dashboard[style*="display: grid"]:not(.preload-shell)) > .app-brand-he
   color:rgba(255,255,255,.68);
 }
 
+.app-dashboard-grid .reset-countdown-alert{
+  color:#ff6b6b;
+}
+
 .app-dashboard-grid input,
 .app-dashboard-grid select,
 .app-dashboard-grid textarea,

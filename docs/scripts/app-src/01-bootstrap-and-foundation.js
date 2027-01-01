@@ -1713,10 +1713,19 @@ function syncPopupScrollLock() {
     document.body.classList.add("popup-scroll-locked");
     return;
   }
+  const rootStyle = document.documentElement.style;
+  const previousScrollBehavior = rootStyle.getPropertyValue("scroll-behavior");
+  const previousScrollBehaviorPriority = rootStyle.getPropertyPriority("scroll-behavior");
+  rootStyle.setProperty("scroll-behavior", "auto", "important");
   document.documentElement.classList.remove("popup-scroll-locked");
   document.body.classList.remove("popup-scroll-locked");
   document.body.style.removeProperty("--app-popup-scroll-lock-top");
   window.scrollTo(0, popupScrollLockScrollY);
+  if (previousScrollBehavior) {
+    rootStyle.setProperty("scroll-behavior", previousScrollBehavior, previousScrollBehaviorPriority);
+  } else {
+    rootStyle.removeProperty("scroll-behavior");
+  }
 }
 
 function schedulePopupScrollLockSync() {

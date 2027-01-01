@@ -73,7 +73,11 @@ html.dashboard-loading-active body{
   overscroll-behavior:none;
 }
 
-html.popup-scroll-locked,
+html.popup-scroll-locked{
+  overflow-y:scroll !important;
+  overscroll-behavior:none;
+}
+
 body.popup-scroll-locked{
   overflow:hidden !important;
   overscroll-behavior:none;
