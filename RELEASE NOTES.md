@@ -1,5 +1,7 @@
 # Release Notes:
 
-- Shortened the welcome guide’s skip button from **“Skip Guide”** to **“Skip”** on small screens.
+- Removed the branded splash screen and its two-second minimum display delay.
 
-- Kept **“Skip Guide”** on larger screens.
+- The sign-in screen now appears immediately on launch.
+
+- Kept the dashboard loading screen for authenticated startup.
