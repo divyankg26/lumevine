@@ -19,7 +19,7 @@
     try {
       var theme = localStorage.getItem("lumevine_theme_last");
       var legacyThemes = { burgundy: "orchid", glacier: "mist", nature: "moss" };
-      var themeColors = { orchid: "#24104F", mist: "#102E55", moss: "#123B38" };
+      var themeColors = { orchid: "#24104F", mist: "#10284A", moss: "#173B36" };
       theme = legacyThemes[theme] || theme;
       if (theme === "orchid" || theme === "mist" || theme === "moss") {
         document.documentElement.dataset.theme = theme;
@@ -34,11 +34,11 @@
   }());
 </script>
 
-<link rel="stylesheet" href="../styles/base.css?v=20270101-8">
-<link rel="stylesheet" href="../styles/layout.css?v=20270101-4">
+<link rel="stylesheet" href="../styles/base.css?v=20270102-1">
+<link rel="stylesheet" href="../styles/layout.css?v=20270101-13">
 <link rel="stylesheet" href="../styles/components.css?v=20270101-16">
 <link rel="stylesheet" href="../styles/responsive.css?v=20261202-1">
-<link rel="stylesheet" href="../styles/app-redesign.css?v=20270101-18">
+<link rel="stylesheet" href="../styles/app-redesign.css?v=20270102-5">
 </head>
 <body>
 
@@ -369,7 +369,6 @@
     <details class="account-transfer-box legal-disclosure">
       <summary>Legal</summary>
       <div class="legal-disclosure-content">
-        <h4 style="margin:0 0 8px;font-size:15px;color:#fff;">Terms of Service</h4>
         <div id="accountTermsContent" class="legal-terms-content"></div>
         <div class="legal-privacy-section">
         <h4 style="margin:0 0 8px;font-size:15px;color:#fff;">Privacy Policy</h4>
@@ -1173,7 +1172,7 @@
     if (terms && legalTerms) legalTerms.innerHTML = terms.innerHTML;
   })();
 </script>
-<script src="../scripts/app.js?v=20270101-16"></script>
+<script src="../scripts/app.js?v=20270102-4"></script>
 <script src="../scripts/app-navigation.js?v=20270101-3"></script>
 </body>
 </html>

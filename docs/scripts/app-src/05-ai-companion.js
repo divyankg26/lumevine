@@ -818,24 +818,24 @@ const AI_TASK_ADDED_BASE = [
   "Saved: {task} — nice one.",
   "Task recorded: {task}.",
   "Done — {task} added.",
-  "I put {task} on your task list.",
+  "{task} is on your task list.",
   "Noted: {task} — you can tackle it next.",
   "{task} saved — small wins add up.",
   "Added {task} — momentum incoming.",
-  "Great choice. I've added: {task}.",
+  "Great choice. {task} is on your list.",
   "Task captured: {task} — you're set.",
   "Alright — {task} is queued in your tasks."
 ];
 
 const AI_REMINDER_ADDED_BASE = [
   "⏰ Reminder set: {text} in {minutes}.",
-  "Reminder scheduled: {text} — I'll ping you in {minutes}.",
+  "Reminder scheduled: {text} — due in {minutes}.",
   "Saved reminder: {text} (in {minutes}).",
-  "All set: I'll remind you about {text} in {minutes}.",
+  "All set: a reminder for {text} is set in {minutes}.",
   "Reminder queued: {text} — {minutes} from now.",
   "Your reminder for '{text}' is on the clock (in {minutes}).",
-  "I've scheduled it: {text} — expect a reminder in {minutes}.",
-  "Noted: {text}. I'll remind you in {minutes}.",
+  "Scheduled: {text} — a reminder is set for {minutes}.",
+  "Noted: {text}. A reminder is set for {minutes}.",
   "Reminder added: {text} (in {minutes}).",
   "Set: {text} — reminder will fire in {minutes}."
 ];
@@ -3533,7 +3533,7 @@ async function tryAiAction(input, user, options = {}) {
     const aiTime = bedtimeCommandMatch[1];
     const bedtimeResult = await setBedtimeReminder(aiTime, bedtimeCommandMatch[2] || "");
     if (!bedtimeResult.ok) return `ℹ️ ${bedtimeResult.message}`;
-    return `✅ Bed time set to ${bedtimeResult.label}. I will remind you in-app at that time.`;
+    return `✅ Bed time set to ${bedtimeResult.label}. An in-app reminder is scheduled for that time.`;
   }
   if (/(?:set|save|update|add)\b.*\b(?:bed\s*time|bedtime|sleep\s*time|down\s*time|downtime)\b/i.test(msg) && !bedtimeCommandMatch && !isReminderIntent) {
     return "ℹ️ Use 24-hour format HH:MM, like: set sleep time 22:30.";
@@ -4146,7 +4146,7 @@ async function buildSmartAiResponse(input, user) {
     }).map((item) => formatWellbeingSuggestion(item));
     aiSessionState.lastAdvice = supportSteps;
     return {
-      response: `${moodFromMessage ? "I logged that in your mood tracker. " : ""}Thanks for telling me, ${name}. ${buildEmotionSupportResponse(detailedEmotion, supportSteps)}`,
+      response: `${moodFromMessage ? "That’s logged in your mood tracker. " : ""}Thanks for telling me, ${name}. ${buildEmotionSupportResponse(detailedEmotion, supportSteps)}`,
       isHtml: false
     };
   }

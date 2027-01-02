@@ -1111,14 +1111,14 @@ const LUMEVINE_THEMES = {
   mist: {
     label: "Mist",
     description: "Restore",
-    swatch: "linear-gradient(145deg,#E2F7FF,#7BB9DF 72%)",
-    browserTint: "#DDEFFA"
+    swatch: "linear-gradient(145deg,#B7D8FF,#28777D 72%)",
+    browserTint: "#10284A"
   },
   moss: {
     label: "Moss",
     description: "Ground",
-    swatch: "linear-gradient(145deg,#E6F0D9,#7EA98D 72%)",
-    browserTint: "#E5EDE1"
+    swatch: "linear-gradient(145deg,#B5E6D0,#356955 72%)",
+    browserTint: "#173B36"
   }
 };
 const LEGACY_THEME_ALIASES = {
@@ -2656,6 +2656,7 @@ async function clearAllAccountData() {
     let sentRequestTargetIds = [];
     let incomingRequestSourceIds = [];
     let queueRequestDocIds = [];
+    const friendTombstoneQueueDocIds = new Set();
     const userEmail = String(user.email || "").trim().toLowerCase();
     try {
       const friendsSnap = await fsGetDocs(collection(db, "users", user.uid, "friends"), 'friend');
@@ -2739,11 +2740,16 @@ async function clearAllAccountData() {
     friendIds = [...relationshipFriendIds].filter((friendUid) => friendUid && friendUid !== user.uid);
 
     if (friendIds.length) {
-      await Promise.allSettled(friendIds.map((friendUid) => {
+      const friendshipClearResults = await Promise.allSettled(friendIds.map((friendUid) => {
         return markFriendshipUnfriendedForAccountClear(user, friendUid, {
           friendEmail: friendEmailByUid.get(friendUid) || ""
         });
       }));
+      const failedFriendshipClear = friendshipClearResults.find((result) => result.status === "rejected");
+      if (failedFriendshipClear) throw failedFriendshipClear.reason;
+      friendshipClearResults.forEach((result) => {
+        result.value.forEach((queueDocId) => friendTombstoneQueueDocIds.add(queueDocId));
+      });
     }
 
     const targetCollections = [
@@ -2803,6 +2809,7 @@ async function clearAllAccountData() {
 
     if (queueRequestDocIds.length) {
       await Promise.all(queueRequestDocIds.map((requestId) => {
+        if (friendTombstoneQueueDocIds.has(requestId)) return Promise.resolve();
         return fsDeleteDoc(doc(db, "friendRequestsQueue", requestId), { silent: true }).catch((err) => structuredLog('warn', 'clearAll.delete.queue', err?.message || String(err)));
       }));
     }

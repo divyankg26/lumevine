@@ -18,15 +18,15 @@
 }
 
 :root[data-theme="mist"]{
-  --app-bg:#9BC8E8;
-  --primary:#123B5D;
-  --accent:#1D5278;
+  --app-bg:#10284A;
+  --primary:#B7D8FF;
+  --accent:#79DDD7;
 }
 
 :root[data-theme="moss"]{
-  --app-bg:#B8C9B0;
-  --primary:#2F5D50;
-  --accent:#3F735E;
+  --app-bg:#173B36;
+  --primary:#B5E6D0;
+  --accent:#83C9AE;
 }
 
 html,body{

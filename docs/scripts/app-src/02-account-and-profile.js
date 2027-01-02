@@ -3613,8 +3613,25 @@ async function markFriendshipUnfriendedForAccountClear(user, friendUid, options 
   const queueDocs = queueResults
     .filter((result) => result.status === "fulfilled")
     .flatMap((result) => result.value.docs || []);
-  const queueDeletes = [];
+  const queueUpdates = [];
   const seenQueueDocIds = new Set();
+  const queueTombstoneDocIds = new Set();
+  const queueTombstoneDocId = `${userId}__${safeFriendUid}`;
+  const queueUpdatedAtMs = Date.now();
+  await setDoc(doc(db, "friendRequestsQueue", queueTombstoneDocId), {
+    fromUid: userId,
+    fromEmail: userEmail,
+    toUid: safeFriendUid,
+    ...(friendEmail ? { toEmail: friendEmail } : {}),
+    status: "unfriended",
+    unfriendedBy: userId,
+    unfriendedAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    updatedAtMs: queueUpdatedAtMs,
+    queueId: queueTombstoneDocId,
+    targetKey: safeFriendUid
+  }, { merge: true });
+  queueTombstoneDocIds.add(queueTombstoneDocId);
   queueDocs.forEach((docSnap) => {
     const queueId = String(docSnap.id || "");
     if (queueId && seenQueueDocIds.has(queueId)) return;
@@ -3629,7 +3646,23 @@ async function markFriendshipUnfriendedForAccountClear(user, friendUid, options 
       || (fromUid === userId && friendEmail && toEmail === friendEmail)
       || (fromUid === safeFriendUid && userEmail && toEmail === userEmail);
     if (!matchesPair) return;
-    queueDeletes.push(fsDeleteDoc(docSnap.ref, { silent: true }));
+    queueTombstoneDocIds.add(queueId);
+    queueUpdates.push(setDoc(docSnap.ref, {
+      status: "unfriended",
+      unfriendedBy: userId,
+      unfriendedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      updatedAtMs: queueUpdatedAtMs
+    }, { merge: true }));
+  });
+  const queueUpdateResults = await Promise.allSettled(queueUpdates);
+  queueUpdateResults.forEach((result) => {
+    if (result.status === "rejected") {
+      structuredLog('warn', 'clearAll.friend.queue_tombstone', result.reason?.message || String(result.reason), {
+        userId,
+        friendUid: safeFriendUid
+      });
+    }
   });
 
   const requestDocs = requestResults
@@ -3659,7 +3692,6 @@ async function markFriendshipUnfriendedForAccountClear(user, friendUid, options 
   });
 
   await Promise.allSettled([
-    ...queueDeletes,
     ...requestDeletes,
     fsSetDoc(doc(db, "users", userId, "friendRequestDecisions", safeFriendUid), {
       fromUid: safeFriendUid,
@@ -3674,6 +3706,7 @@ async function markFriendshipUnfriendedForAccountClear(user, friendUid, options 
       updatedAt: serverTimestamp()
     }, { merge: true }).catch(() => {})
   ]);
+  return [...queueTombstoneDocIds];
 }
 
 async function upsertUserDirectoryProfile(user, options = {}) {
@@ -4308,6 +4341,12 @@ async function loadFriendsInsights(userId) {
         }
       });
 
+      latestQueueStatusByFriendUid.forEach((entry, friendUid) => {
+        if (entry.status !== "unfriended") return;
+        friends = friends.filter((friend) => String(friend.friendUid || "").trim() !== friendUid);
+        persistedFriendUids.delete(friendUid);
+      });
+
       queueFriends = [...latestQueueStatusByFriendUid.values()]
         .filter((entry) => entry.status === "accepted")
         .map((entry) => ({
@@ -4325,8 +4364,7 @@ async function loadFriendsInsights(userId) {
         .filter((entry) => {
           const uid = String(entry.friendUid || "");
           if (!uid) return false;
-          // Do not let stale queue-only unfriended state hide a valid accepted local friend doc.
-          return !unfriendedFriendUids.has(uid) || persistedFriendUids.has(uid);
+          return !unfriendedFriendUids.has(uid);
         });
     } catch (_) {
       queueFriends = [];

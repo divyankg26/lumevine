@@ -222,7 +222,7 @@ html.dashboard-loading-active #accountBtn{
 }
 
 .email-verification-actions #emailVerificationSignOutButton{
-  min-height:40px;
+  min-height:42px;
   border-color:transparent;
   background:transparent;
   color:#c5d4df;
@@ -376,18 +376,53 @@ html.dashboard-loading-active #accountBtn{
 }
 
 .legal-terms-content{
-  max-height:360px;
-  overflow:auto;
-  padding:10px;
-  border:1px solid rgba(255,255,255,.22);
-  border-radius:10px;
-  background:rgba(255,255,255,.08);
-  color:#fff;
-  font-size:12px;
-  line-height:1.45;
+  box-sizing:border-box;
+  max-height:min(42vh, 360px);
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  padding:18px;
+  border:1px solid rgba(28,42,61,.12);
+  border-radius:16px;
+  background:#f7f8fc;
+  color:#263447;
+  font-size:14px;
+  line-height:1.6;
   white-space:normal;
   scrollbar-width:thin;
-  scrollbar-color:var(--primary) transparent;
+  scrollbar-color:#9aa8ba transparent;
+}
+
+.legal-terms-content .terms-document-title{
+  color:#1d2939;
+  font-size:16px;
+}
+
+.legal-terms-content .terms-last-updated{
+  color:#596579;
+  font-size:12px;
+  opacity:1;
+}
+
+.legal-terms-content .terms-closing{
+  color:#334155;
+}
+
+.legal-terms-content .tos-sections > li::marker{
+  color:#536783;
+}
+
+.legal-terms-content a{
+  color:#2459a6;
+}
+
+.legal-terms-content::-webkit-scrollbar{
+  width:7px;
+}
+
+.legal-terms-content::-webkit-scrollbar-thumb{
+  border:2px solid #f7f8fc;
+  border-radius:999px;
+  background:#9aa8ba;
 }
 
 .water-goal-label{
@@ -420,15 +455,6 @@ html.dashboard-loading-active #accountBtn{
   width:100%;
   box-sizing:border-box;
   margin:0;
-}
-
-.legal-terms-content::-webkit-scrollbar{
-  width:6px;
-}
-
-.legal-terms-content::-webkit-scrollbar-thumb{
-  background:var(--primary);
-  border-radius:999px;
 }
 
 .tos-actions{
@@ -601,17 +627,18 @@ html.dashboard-loading-active #accountBtn{
 
 .account-tab-btn[data-account-tab="customisation"]{font-size:12px}
 
-.legal-disclosure{
+.account-transfer-box.legal-disclosure{
   padding:0;
   overflow:hidden;
 }
 
 .legal-disclosure > summary{
+  box-sizing:border-box;
   display:flex;
   align-items:center;
   justify-content:space-between;
-  min-height:42px;
-  padding:10px 12px;
+  min-height:46px;
+  padding:8px 12px;
   color:#fff;
   font-size:14px;
   font-weight:700;

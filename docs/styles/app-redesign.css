@@ -16,23 +16,23 @@
 }
 
 :root[data-theme="mist"]{
-  --app-bg:#0b2852;
-  --app-glow-one:rgba(71,137,245,.34);
-  --app-glow-two:rgba(51,218,222,.28);
-  --primary:#8ecbff;
-  --accent:#8af0eb;
-  --button-start:#486c8e;
-  --button-end:#43777c;
+  --app-bg:#10284A;
+  --app-glow-one:rgba(88,151,222,.3);
+  --app-glow-two:rgba(86,191,190,.2);
+  --primary:#B7D8FF;
+  --accent:#79DDD7;
+  --button-start:#315985;
+  --button-end:#28777D;
 }
 
 :root[data-theme="moss"]{
-  --app-bg:#103a37;
-  --app-glow-one:rgba(70,179,143,.34);
-  --app-glow-two:rgba(202,207,89,.23);
-  --primary:#a2ead0;
-  --accent:#d8ef9b;
-  --button-start:#486d5f;
-  --button-end:#65794e;
+  --app-bg:#173B36;
+  --app-glow-one:rgba(83,181,150,.28);
+  --app-glow-two:rgba(105,159,131,.18);
+  --primary:#B5E6D0;
+  --accent:#83C9AE;
+  --button-start:#356955;
+  --button-end:#477A67;
 }
 
 html,
@@ -56,14 +56,14 @@ body{
   background-image:
     radial-gradient(ellipse at 14% 10%,var(--app-glow-one),transparent 38%),
     radial-gradient(ellipse at 88% 76%,var(--app-glow-two),transparent 38%),
-    linear-gradient(128deg,#092451 0%,var(--app-bg) 50%,#075567 100%);
+    linear-gradient(128deg,#0B1D3B 0%,var(--app-bg) 50%,#164D5C 100%);
 }
 
 :root[data-theme="moss"] body{
   background-image:
     radial-gradient(ellipse at 14% 10%,var(--app-glow-one),transparent 38%),
     radial-gradient(ellipse at 88% 76%,var(--app-glow-two),transparent 38%),
-    linear-gradient(128deg,#0b302f 0%,var(--app-bg) 50%,#315638 100%);
+    linear-gradient(128deg,#102F2C 0%,var(--app-bg) 50%,#285849 100%);
 }
 
 header.app-brand-header{

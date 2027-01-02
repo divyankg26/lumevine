@@ -1111,14 +1111,14 @@ const LUMEVINE_THEMES = {
   mist: {
     label: "Mist",
     description: "Restore",
-    swatch: "linear-gradient(145deg,#E2F7FF,#7BB9DF 72%)",
-    browserTint: "#DDEFFA"
+    swatch: "linear-gradient(145deg,#B7D8FF,#28777D 72%)",
+    browserTint: "#10284A"
   },
   moss: {
     label: "Moss",
     description: "Ground",
-    swatch: "linear-gradient(145deg,#E6F0D9,#7EA98D 72%)",
-    browserTint: "#E5EDE1"
+    swatch: "linear-gradient(145deg,#B5E6D0,#356955 72%)",
+    browserTint: "#173B36"
   }
 };
 const LEGACY_THEME_ALIASES = {
@@ -2656,6 +2656,7 @@ async function clearAllAccountData() {
     let sentRequestTargetIds = [];
     let incomingRequestSourceIds = [];
     let queueRequestDocIds = [];
+    const friendTombstoneQueueDocIds = new Set();
     const userEmail = String(user.email || "").trim().toLowerCase();
     try {
       const friendsSnap = await fsGetDocs(collection(db, "users", user.uid, "friends"), 'friend');
@@ -2739,11 +2740,16 @@ async function clearAllAccountData() {
     friendIds = [...relationshipFriendIds].filter((friendUid) => friendUid && friendUid !== user.uid);
 
     if (friendIds.length) {
-      await Promise.allSettled(friendIds.map((friendUid) => {
+      const friendshipClearResults = await Promise.allSettled(friendIds.map((friendUid) => {
         return markFriendshipUnfriendedForAccountClear(user, friendUid, {
           friendEmail: friendEmailByUid.get(friendUid) || ""
         });
       }));
+      const failedFriendshipClear = friendshipClearResults.find((result) => result.status === "rejected");
+      if (failedFriendshipClear) throw failedFriendshipClear.reason;
+      friendshipClearResults.forEach((result) => {
+        result.value.forEach((queueDocId) => friendTombstoneQueueDocIds.add(queueDocId));
+      });
     }
 
     const targetCollections = [
@@ -2803,6 +2809,7 @@ async function clearAllAccountData() {
 
     if (queueRequestDocIds.length) {
       await Promise.all(queueRequestDocIds.map((requestId) => {
+        if (friendTombstoneQueueDocIds.has(requestId)) return Promise.resolve();
         return fsDeleteDoc(doc(db, "friendRequestsQueue", requestId), { silent: true }).catch((err) => structuredLog('warn', 'clearAll.delete.queue', err?.message || String(err)));
       }));
     }
@@ -8523,8 +8530,25 @@ async function markFriendshipUnfriendedForAccountClear(user, friendUid, options 
   const queueDocs = queueResults
     .filter((result) => result.status === "fulfilled")
     .flatMap((result) => result.value.docs || []);
-  const queueDeletes = [];
+  const queueUpdates = [];
   const seenQueueDocIds = new Set();
+  const queueTombstoneDocIds = new Set();
+  const queueTombstoneDocId = `${userId}__${safeFriendUid}`;
+  const queueUpdatedAtMs = Date.now();
+  await setDoc(doc(db, "friendRequestsQueue", queueTombstoneDocId), {
+    fromUid: userId,
+    fromEmail: userEmail,
+    toUid: safeFriendUid,
+    ...(friendEmail ? { toEmail: friendEmail } : {}),
+    status: "unfriended",
+    unfriendedBy: userId,
+    unfriendedAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    updatedAtMs: queueUpdatedAtMs,
+    queueId: queueTombstoneDocId,
+    targetKey: safeFriendUid
+  }, { merge: true });
+  queueTombstoneDocIds.add(queueTombstoneDocId);
   queueDocs.forEach((docSnap) => {
     const queueId = String(docSnap.id || "");
     if (queueId && seenQueueDocIds.has(queueId)) return;
@@ -8539,7 +8563,23 @@ async function markFriendshipUnfriendedForAccountClear(user, friendUid, options 
       || (fromUid === userId && friendEmail && toEmail === friendEmail)
       || (fromUid === safeFriendUid && userEmail && toEmail === userEmail);
     if (!matchesPair) return;
-    queueDeletes.push(fsDeleteDoc(docSnap.ref, { silent: true }));
+    queueTombstoneDocIds.add(queueId);
+    queueUpdates.push(setDoc(docSnap.ref, {
+      status: "unfriended",
+      unfriendedBy: userId,
+      unfriendedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      updatedAtMs: queueUpdatedAtMs
+    }, { merge: true }));
+  });
+  const queueUpdateResults = await Promise.allSettled(queueUpdates);
+  queueUpdateResults.forEach((result) => {
+    if (result.status === "rejected") {
+      structuredLog('warn', 'clearAll.friend.queue_tombstone', result.reason?.message || String(result.reason), {
+        userId,
+        friendUid: safeFriendUid
+      });
+    }
   });
 
   const requestDocs = requestResults
@@ -8569,7 +8609,6 @@ async function markFriendshipUnfriendedForAccountClear(user, friendUid, options 
   });
 
   await Promise.allSettled([
-    ...queueDeletes,
     ...requestDeletes,
     fsSetDoc(doc(db, "users", userId, "friendRequestDecisions", safeFriendUid), {
       fromUid: safeFriendUid,
@@ -8584,6 +8623,7 @@ async function markFriendshipUnfriendedForAccountClear(user, friendUid, options 
       updatedAt: serverTimestamp()
     }, { merge: true }).catch(() => {})
   ]);
+  return [...queueTombstoneDocIds];
 }
 
 async function upsertUserDirectoryProfile(user, options = {}) {
@@ -9218,6 +9258,12 @@ async function loadFriendsInsights(userId) {
         }
       });
 
+      latestQueueStatusByFriendUid.forEach((entry, friendUid) => {
+        if (entry.status !== "unfriended") return;
+        friends = friends.filter((friend) => String(friend.friendUid || "").trim() !== friendUid);
+        persistedFriendUids.delete(friendUid);
+      });
+
       queueFriends = [...latestQueueStatusByFriendUid.values()]
         .filter((entry) => entry.status === "accepted")
         .map((entry) => ({
@@ -9235,8 +9281,7 @@ async function loadFriendsInsights(userId) {
         .filter((entry) => {
           const uid = String(entry.friendUid || "");
           if (!uid) return false;
-          // Do not let stale queue-only unfriended state hide a valid accepted local friend doc.
-          return !unfriendedFriendUids.has(uid) || persistedFriendUids.has(uid);
+          return !unfriendedFriendUids.has(uid);
         });
     } catch (_) {
       queueFriends = [];
@@ -19771,24 +19816,24 @@ const AI_TASK_ADDED_BASE = [
   "Saved: {task} — nice one.",
   "Task recorded: {task}.",
   "Done — {task} added.",
-  "I put {task} on your task list.",
+  "{task} is on your task list.",
   "Noted: {task} — you can tackle it next.",
   "{task} saved — small wins add up.",
   "Added {task} — momentum incoming.",
-  "Great choice. I've added: {task}.",
+  "Great choice. {task} is on your list.",
   "Task captured: {task} — you're set.",
   "Alright — {task} is queued in your tasks."
 ];
 
 const AI_REMINDER_ADDED_BASE = [
   "⏰ Reminder set: {text} in {minutes}.",
-  "Reminder scheduled: {text} — I'll ping you in {minutes}.",
+  "Reminder scheduled: {text} — due in {minutes}.",
   "Saved reminder: {text} (in {minutes}).",
-  "All set: I'll remind you about {text} in {minutes}.",
+  "All set: a reminder for {text} is set in {minutes}.",
   "Reminder queued: {text} — {minutes} from now.",
   "Your reminder for '{text}' is on the clock (in {minutes}).",
-  "I've scheduled it: {text} — expect a reminder in {minutes}.",
-  "Noted: {text}. I'll remind you in {minutes}.",
+  "Scheduled: {text} — a reminder is set for {minutes}.",
+  "Noted: {text}. A reminder is set for {minutes}.",
   "Reminder added: {text} (in {minutes}).",
   "Set: {text} — reminder will fire in {minutes}."
 ];
@@ -22486,7 +22531,7 @@ async function tryAiAction(input, user, options = {}) {
     const aiTime = bedtimeCommandMatch[1];
     const bedtimeResult = await setBedtimeReminder(aiTime, bedtimeCommandMatch[2] || "");
     if (!bedtimeResult.ok) return `ℹ️ ${bedtimeResult.message}`;
-    return `✅ Bed time set to ${bedtimeResult.label}. I will remind you in-app at that time.`;
+    return `✅ Bed time set to ${bedtimeResult.label}. An in-app reminder is scheduled for that time.`;
   }
   if (/(?:set|save|update|add)\b.*\b(?:bed\s*time|bedtime|sleep\s*time|down\s*time|downtime)\b/i.test(msg) && !bedtimeCommandMatch && !isReminderIntent) {
     return "ℹ️ Use 24-hour format HH:MM, like: set sleep time 22:30.";
@@ -23099,7 +23144,7 @@ async function buildSmartAiResponse(input, user) {
     }).map((item) => formatWellbeingSuggestion(item));
     aiSessionState.lastAdvice = supportSteps;
     return {
-      response: `${moodFromMessage ? "I logged that in your mood tracker. " : ""}Thanks for telling me, ${name}. ${buildEmotionSupportResponse(detailedEmotion, supportSteps)}`,
+      response: `${moodFromMessage ? "That’s logged in your mood tracker. " : ""}Thanks for telling me, ${name}. ${buildEmotionSupportResponse(detailedEmotion, supportSteps)}`,
       isHtml: false
     };
   }
