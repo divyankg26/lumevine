@@ -2,12 +2,16 @@
 
 ## What’s new
 
-### AI chats
+- **More gentle ideas in Today:** The card now offers a wider variety, including an optional, low-pressure suggestion to work on a pending task.
 
-- AI responses now render Markdown headings—including compact #### headings—as styled headings, with recipe ingredients and instructions formatted as readable lists. 
-- A new Scroll to latest button helps you return to the newest messages when you’ve scrolled up. 
-- Long chats open at the latest messages after loading or refreshing. Returning to Reflect within 10 seconds restores your reading position; otherwise, it returns to the latest messages. 
-- Very long jumps use a brief fade transition, while shorter distances scroll smoothly. 
-### Today card
+- **More Focus Sprint choices:** Start a 30-, 40-, or 60-minute sprint.
 
-Progress now equally weights mood, sleep, water when a water goal is configured, and the task group. If there’s no water goal, water isn’t counted—so missing an unconfigured water entry won’t distort the progress percentage.
+- **A more timely weekly recap:** The recap refreshes after check-ins load and can appear once a week when there’s recent activity. Its dates follow your device’s format.
+
+- **A gentler welcome back:** After time away, you’ll see a reminder that there’s no need to catch up.
+
+- **Smoother mobile navigation:** The selected tab highlight stays visible, section changes return to the top, and scrolling is more reliable.
+
+- **Updated theme previews:** The theme icons now show brighter gradients that better reflect each dashboard theme.
+
+- **Refined sidebar:** “Your pace is enough” is centered.

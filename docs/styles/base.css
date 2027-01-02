@@ -48,6 +48,7 @@ html{
   min-height:100%;
   overflow-x:clip;
   overflow-y:auto;
+  -webkit-overflow-scrolling:touch;
   scrollbar-gutter:stable;
   scroll-behavior:smooth;
 }

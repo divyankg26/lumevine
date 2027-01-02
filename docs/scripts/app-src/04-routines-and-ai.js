@@ -1478,6 +1478,172 @@ function getEvidenceBasedWellbeingSuggestions({
   return recommendations;
 }
 
+const TODAY_FOCUS_GENTLE_IDEAS = [
+  {
+    action: "Keep one part of your day simple, and leave the rest flexible.",
+    state: "Keep it flexible",
+    prompt: "You do not need to add more just because you have room."
+  },
+  {
+    action: "Take a few minutes for something familiar that you enjoy, without needing to finish it.",
+    state: "Make room for enjoyment",
+    prompt: "A small amount of time can be enough."
+  },
+  {
+    action: "If you need one, choose a comfortable drink or snack that suits you.",
+    state: "Choose what feels good",
+    prompt: "There is no target or rule to meet."
+  },
+  {
+    action: "Take a short pause between activities, if your day allows.",
+    state: "Leave a little space",
+    prompt: "The pause does not need to be productive."
+  },
+  {
+    action: "Make one small part of your space more comfortable, if that would help.",
+    state: "Adjust your space",
+    prompt: "A small change is enough; you can also leave it as it is."
+  },
+  {
+    action: "Put on a familiar song, or enjoy a little quiet—whichever feels better.",
+    state: "Choose a sound or some quiet",
+    prompt: "There is no one right way to take a pause."
+  },
+  {
+    action: "If it suits you, step outside or look through a window and notice what is there.",
+    state: "Notice your surroundings",
+    prompt: "You can keep this brief and accessible."
+  },
+  {
+    action: "Give yourself extra time to switch between activities, if you can.",
+    state: "Take transitions gently",
+    prompt: "You do not have to move at anyone else's pace."
+  },
+  {
+    action: "Reach out to someone supportive, or enjoy some quiet if that is what you need.",
+    state: "Choose connection or quiet",
+    prompt: "Both are valid ways to care for yourself."
+  },
+  {
+    action: "Choose a low-effort activity you enjoy, and stop whenever you have had enough.",
+    state: "Keep it comfortable",
+    prompt: "There is nothing you need to complete."
+  },
+  {
+    action: "Notice one thing that has gone okay today, without turning it into a goal.",
+    state: "Notice what is going okay",
+    prompt: "It does not need to be anything big."
+  },
+  {
+    action: "Let one non-urgent expectation wait if your day would feel easier that way.",
+    state: "Make room for yourself",
+    prompt: "Changing the plan is allowed."
+  },
+  {
+    action: "Try a brief stretch or comfortable change of position, or choose rest instead.",
+    state: "Move or rest",
+    prompt: "Choose what feels accessible for you today."
+  },
+  {
+    action: "Set aside a few minutes without needing to use them for anything.",
+    state: "Leave a little open space",
+    prompt: "Rest does not need to be earned."
+  },
+  {
+    action: "Do one familiar part of your routine at a gentler pace, if you like.",
+    state: "Keep a familiar rhythm",
+    prompt: "You can keep, change, or skip the routine."
+  },
+  {
+    action: "Choose between a small practical step and a pause—either is a valid choice.",
+    state: "Choose what fits",
+    prompt: "You can decide again later if your needs change."
+  },
+  {
+    action: "Put something you may need within easy reach, if that would make the next part easier.",
+    state: "Make the next part easier",
+    prompt: "A small bit of preparation is plenty."
+  },
+  {
+    action: "Spend a few minutes on something creative or hands-on, just for the experience.",
+    state: "Try something creative",
+    prompt: "It does not need to become a project."
+  },
+  {
+    action: "Take a brief break from one source of extra noise or screen input, if you can.",
+    state: "Lower the input",
+    prompt: "A small pause is optional; choose what works for you."
+  },
+  {
+    action: "If it feels comfortable, take a short walk or move in another way that suits you.",
+    state: "Move in your own way",
+    prompt: "Movement can be adapted, and rest is fine too."
+  },
+  {
+    action: "Choose one thing you would like to make easier for yourself today.",
+    state: "Make one thing easier",
+    prompt: "It can be a small adjustment or asking someone for help."
+  },
+  {
+    action: "Spend a little time with something that feels comforting or familiar.",
+    state: "Choose a comfort",
+    prompt: "A brief moment can be enough."
+  },
+  {
+    action: "If your schedule allows, leave a little breathing room before your next commitment.",
+    state: "Leave some breathing room",
+    prompt: "You do not have to fill every available minute."
+  },
+  {
+    action: "Take a moment to check whether you would prefer company, quiet, movement, or rest.",
+    state: "Check what you need",
+    prompt: "You can choose one small thing, or do nothing for now."
+  }
+];
+
+const TODAY_FOCUS_PENDING_TASK_IDEAS = [
+  {
+    action: "If you would like, you could finish one pending task today—or just take its first small step.",
+    state: "One task, if it helps",
+    prompt: "It is also okay to leave it for later."
+  },
+  {
+    action: "Would finishing one pending task make today a little easier? You could start whenever you feel ready.",
+    state: "Choose a task if you want",
+    prompt: "There is no need to do the whole list."
+  },
+  {
+    action: "If you have room for it, choose one pending task and work on it at a comfortable pace.",
+    state: "A manageable task",
+    prompt: "You can pause, simplify it, or postpone it."
+  },
+  {
+    action: "You could pick the pending task that feels easiest to move forward, if you would like.",
+    state: "Start where it feels easiest",
+    prompt: "A few minutes is enough for now."
+  },
+  {
+    action: "If finishing something would feel satisfying, choose one pending task to try.",
+    state: "One small finish, if useful",
+    prompt: "You do not have to finish it today."
+  }
+];
+
+const todayFocusSuggestionOrders = new Map();
+
+function getRandomizedTodayFocusSuggestions(suggestions) {
+  const key = JSON.stringify(suggestions.map(({ action, prompt, type = "" }) => [action, prompt, type]));
+  if (!todayFocusSuggestionOrders.has(key)) {
+    const shuffled = [...suggestions];
+    for (let index = shuffled.length - 1; index > 0; index -= 1) {
+      const swapIndex = Math.floor(Math.random() * (index + 1));
+      [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
+    }
+    todayFocusSuggestionOrders.set(key, shuffled);
+  }
+  return todayFocusSuggestionOrders.get(key) || suggestions;
+}
+
 function formatWellbeingSuggestion(suggestion, { includePrompt = false } = {}) {
   if (!suggestion) return "";
   const parts = [String(suggestion.action || "").trim()];
@@ -2001,8 +2167,17 @@ function updateDashboardFocus() {
     moodLabel: moodMeta.label,
     moodLogged: moodMeta.logged,
     pendingTasks: pendingCount
-  });
-  const focusCopy = suggestions[0];
+  }).filter((suggestion) => suggestion.type !== "tasks");
+  const randomizedIdeas = getRandomizedTodayFocusSuggestions([
+    ...suggestions,
+    ...TODAY_FOCUS_GENTLE_IDEAS
+  ]);
+  let visibleIdeas = randomizedIdeas.slice(0, 3);
+  if (pendingCount > 0) {
+    const [taskIdea] = getRandomizedTodayFocusSuggestions(TODAY_FOCUS_PENDING_TASK_IDEAS);
+    visibleIdeas = [{ ...taskIdea, type: "tasks" }, ...visibleIdeas.slice(0, 2)];
+  }
+  const focusCopy = visibleIdeas[0];
 
   todayFocusActionEl.innerText = focusCopy.action;
   if (todayFocusStateEl) todayFocusStateEl.innerText = focusCopy.state;
@@ -2021,7 +2196,7 @@ function updateDashboardFocus() {
 
   if (todayFocusPrioritiesEl) {
     todayFocusPrioritiesEl.replaceChildren();
-    suggestions.slice(1, 3).forEach((suggestion) => {
+    visibleIdeas.slice(1, 3).forEach((suggestion) => {
       const item = document.createElement("li");
       const action = document.createElement("span");
       action.textContent = suggestion.action;

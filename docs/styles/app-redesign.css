@@ -276,7 +276,6 @@ body:has(.dashboard[style*="display: grid"]:not(.preload-shell)) > .app-brand-he
   background:rgba(255,255,255,.08);
   color:#fff;
   filter:none;
-  box-shadow:none;
 }
 
 .app-view-button[aria-current="page"]{
@@ -296,6 +295,7 @@ body:has(.dashboard[style*="display: grid"]:not(.preload-shell)) > .app-brand-he
   padding-top:20px;
   color:rgba(255,255,255,.55);
   font-size:11px;
+  text-align:center;
 }
 
 .app-dashboard-main{
@@ -658,6 +658,7 @@ body button:not(.theme-choice):not(.app-view-button){
     position:fixed;
     z-index:5;
     inset:auto 10px calc(10px + env(safe-area-inset-bottom));
+    touch-action:pan-y pinch-zoom;
     min-height:0;
     padding:7px;
     border-radius:20px;

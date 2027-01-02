@@ -58,8 +58,52 @@ const firestoreModule = await import("https://www.gstatic.com/firebasejs/10.12.2
 const authModule = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
 
 const { initializeApp, getApps } = firebaseAppModule;
-const { getFirestore, collection, collectionGroup, addDoc, getDocs, getDocsFromServer, serverTimestamp, deleteDoc, doc, updateDoc, setDoc, getDoc, getDocFromServer, runTransaction, query, where, onSnapshot } = firestoreModule;
+const { getFirestore, collection, collectionGroup, addDoc: firestoreAddDoc, getDocs, getDocsFromServer, serverTimestamp, deleteDoc: firestoreDeleteDoc, doc, updateDoc: firestoreUpdateDoc, setDoc: firestoreSetDoc, getDoc, getDocFromServer, runTransaction: firestoreRunTransaction, query, where, onSnapshot } = firestoreModule;
 const { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, sendEmailVerification, sendPasswordResetEmail, fetchSignInMethodsForEmail, deleteUser, updateProfile, EmailAuthProvider, linkWithCredential, GoogleAuthProvider, signInWithPopup } = authModule;
+
+let firestoreWritesInFlight = 0;
+
+function trackFirestoreWrite(write) {
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    showOfflineActionToast("offline");
+  }
+
+  firestoreWritesInFlight += 1;
+  let writePromise;
+  try {
+    writePromise = write();
+  } catch (err) {
+    firestoreWritesInFlight = Math.max(0, firestoreWritesInFlight - 1);
+    throw err;
+  }
+  return Promise.resolve(writePromise).finally(() => {
+    firestoreWritesInFlight = Math.max(0, firestoreWritesInFlight - 1);
+  });
+}
+
+function addDoc(...args) {
+  return trackFirestoreWrite(() => firestoreAddDoc(...args));
+}
+
+function setDoc(...args) {
+  return trackFirestoreWrite(() => firestoreSetDoc(...args));
+}
+
+function updateDoc(...args) {
+  return trackFirestoreWrite(() => firestoreUpdateDoc(...args));
+}
+
+function deleteDoc(...args) {
+  return trackFirestoreWrite(() => firestoreDeleteDoc(...args));
+}
+
+function runTransaction(...args) {
+  return trackFirestoreWrite(() => firestoreRunTransaction(...args));
+}
+
+window.addEventListener("offline", () => {
+  if (firestoreWritesInFlight > 0) showOfflineActionToast("pending");
+});
 
 // Firebase Config
 const firebaseConfig = {
@@ -1105,19 +1149,19 @@ const LUMEVINE_THEMES = {
   orchid: {
     label: "Orchid",
     description: "Reflect",
-    swatch: "linear-gradient(145deg,#D7B7D5,#7C3A62 72%)",
+    swatch: "radial-gradient(circle at 16% 18%,rgba(241,122,203,.88),transparent 58%),radial-gradient(circle at 88% 78%,rgba(120,223,255,.82),transparent 58%),linear-gradient(128deg,#362149 0%,#412151 47%,#234d66 100%)",
     browserTint: "#E9DDED"
   },
   mist: {
     label: "Mist",
     description: "Restore",
-    swatch: "linear-gradient(145deg,#B7D8FF,#28777D 72%)",
+    swatch: "radial-gradient(circle at 16% 18%,rgba(183,216,255,.95),transparent 58%),radial-gradient(circle at 88% 78%,rgba(121,221,215,.88),transparent 58%),linear-gradient(128deg,#25446b 0%,#23495e 50%,#24676a 100%)",
     browserTint: "#10284A"
   },
   moss: {
     label: "Moss",
     description: "Ground",
-    swatch: "linear-gradient(145deg,#B5E6D0,#356955 72%)",
+    swatch: "radial-gradient(circle at 16% 18%,rgba(181,230,208,.88),transparent 58%),radial-gradient(circle at 88% 78%,rgba(131,201,174,.85),transparent 58%),linear-gradient(128deg,#345f58 0%,#316253 50%,#477964 100%)",
     browserTint: "#173B36"
   }
 };
@@ -1704,11 +1748,15 @@ const popupScrollLockSelector = '[id$="Modal"], [id$="modal"], [aria-modal="true
 function syncPopupScrollLock() {
   const shouldLock = Array.from(document.querySelectorAll(popupScrollLockSelector))
     .some((popup) => popup.getClientRects().length > 0
-      && getComputedStyle(popup).visibility !== "hidden");
-  if (shouldLock === popupScrollLockActive || !document.body) return;
+      && getComputedStyle(popup).visibility !== "hidden"
+      && popup.getAttribute("aria-hidden") !== "true");
+  if (!document.body) return;
+  const bodyLocked = document.body.classList.contains("popup-scroll-locked");
+  const rootLocked = document.documentElement.classList.contains("popup-scroll-locked");
+  if (shouldLock === popupScrollLockActive && bodyLocked === shouldLock && rootLocked === shouldLock) return;
   popupScrollLockActive = shouldLock;
   if (shouldLock) {
-    popupScrollLockScrollY = window.scrollY;
+    if (!bodyLocked && !rootLocked) popupScrollLockScrollY = window.scrollY;
     document.body.style.setProperty("--app-popup-scroll-lock-top", `-${popupScrollLockScrollY}px`);
     document.documentElement.classList.add("popup-scroll-locked");
     document.body.classList.add("popup-scroll-locked");
@@ -1738,12 +1786,22 @@ function schedulePopupScrollLockSync() {
   });
 }
 
+function reconcilePopupScrollLockBeforeGesture() {
+  if (
+    !document.body?.classList.contains("popup-scroll-locked")
+    && !document.documentElement.classList.contains("popup-scroll-locked")
+  ) return;
+  syncPopupScrollLock();
+}
+
 new MutationObserver(schedulePopupScrollLockSync).observe(document.documentElement, {
   subtree: true,
   childList: true,
   attributes: true,
   attributeFilter: ["class", "style", "hidden", "aria-hidden"]
 });
+document.addEventListener("touchstart", reconcilePopupScrollLockBeforeGesture, { capture: true, passive: true });
+document.addEventListener("wheel", reconcilePopupScrollLockBeforeGesture, { capture: true, passive: true });
 schedulePopupScrollLockSync();
 
 appDialogConfirmBtn?.addEventListener("click", () => closeAppDialog(true));
@@ -4120,7 +4178,7 @@ async function initializeAuthenticatedSessionCore(user) {
   setInitialLoadingStates();
   updateClearDataButtonState();
   // Record last sign-in timestamp on the existing writable `timeSync` settings doc.
-  (async function writeLastSignInSafe() {
+  const welcomeBackCheckPromise = (async function writeLastSignInSafe() {
     welcomeBackThisSession = false;
     try {
       const timeSyncRef = doc(db, "users", user.uid, "settings", "timeSync");
@@ -4310,6 +4368,14 @@ async function initializeAuthenticatedSessionCore(user) {
     }
   });
   await maybeShowWelcomeGuide(user.uid).catch((err) => structuredLog('warn', 'welcome.guide', err?.message || String(err)));
+  void Promise.all([dataReadyPromise, initialDataLoadPromise, welcomeBackCheckPromise]).then(() => {
+    if (auth.currentUser?.uid !== user.uid) return;
+    updateWeeklyReview();
+    updateDashboardFocus();
+    maybeShowWeeklyHelpRecap(user.uid);
+  }).catch((err) => structuredLog("warn", "dashboard.post_load_refresh", err?.message || String(err), {
+    userId: user.uid
+  }));
   return { dataReadyPromise };
 }
 

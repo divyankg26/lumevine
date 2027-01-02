@@ -10,11 +10,11 @@ Lumevine currently supports the following versions:
 
 | Version | Supported          |
 | ------- | ------------------ |
+| 16.4    | :white_check_mark: |
 | 16.3    | :white_check_mark: |
-| 16.2    | :white_check_mark: |
-| 16.1.6  | :warning:          |
-| 16.1.5  | :x:                |
-| <16.1.5 | :x:                |
+| 16.2    | :warning:          |
+| 16.1.6  | :x:                |
+| <16.1.6 | :x:                |
 
 Lumevine supports the latest version with full updates. Older versions may receive limited security fixes or no support.
 

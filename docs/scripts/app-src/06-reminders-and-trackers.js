@@ -1037,6 +1037,10 @@ async function addReminder() {
     if (!quotaResult.ok) {
       if (!reminderText.value) reminderText.value = t;
       if (reminderMinutes && !reminderMinutes.value) reminderMinutes.value = String(rawAmount);
+      if (quotaResult.error) {
+        await updateReminderLimitUI(user.uid);
+        return;
+      }
       showToast(buildDailyLimitCountdownMessage(`You’ve reached today’s reminder limit (${REMINDER_DAILY_LIMIT}/day)`));
       await updateReminderLimitUI(user.uid);
       return;
@@ -1374,6 +1378,8 @@ function renderTask(entry, options = {}) {
   toggleBtn.setAttribute("aria-label", toggleBtn.title);
   toggleBtn.disabled = isPending || isUpcoming;
   toggleBtn.onclick = async () => {
+    const previousCompleted = entry.completed;
+    const previousCompletedAt = entry.completedAt;
     const recoveryBonusEligible = !entry.completed && isBurnoutRecoveryBonusEligible();
     entry.completed = !entry.completed;
     entry.completedAt = entry.completed ? getServerNowDate() : null;
@@ -1395,6 +1401,23 @@ function renderTask(entry, options = {}) {
         completed: entry.completed,
         completedAt: entry.completed ? serverTimestamp() : null
       }, 'tasks');
+    } catch (err) {
+      entry.completed = previousCompleted;
+      entry.completedAt = previousCompletedAt;
+      const currentIndex = taskEntries.findIndex((taskItem) => taskItem.id === entry.id);
+      if (currentIndex >= 0) {
+        taskEntries[currentIndex].completed = previousCompleted;
+        taskEntries[currentIndex].completedAt = previousCompletedAt;
+      }
+      renderTaskList();
+      updateInsights();
+      updateWellnessScore();
+      updateCrashPreventionUI();
+      notifyFirestoreError(err);
+      return;
+    }
+
+    try {
       if (entry.completed) {
         await rememberCompletedTaskForWellness(user.uid, entry.id);
         await awardBurnoutRecoveryBonus(user.uid, recoveryBonusEligible);
@@ -1585,6 +1608,10 @@ async function addTask(options = {}){
     if (!quotaResult.ok) {
       removeOptimisticTask();
       if (!task.value) task.value = t;
+      if (quotaResult.error) {
+        updateTaskLimitUI();
+        return;
+      }
       showToast(buildDailyLimitCountdownMessage(`You’ve reached today’s task limit (${TASK_DAILY_LIMIT}/day)`));
       updateTaskLimitUI();
       return;
@@ -2234,6 +2261,10 @@ async function saveMood() {
         moodHistory.pop();
         moodDates.pop();
         await loadMoods(user.uid);
+        if (quotaResult.error) {
+          updateMoodLimitUI();
+          return;
+        }
         showToast(buildDailyLimitCountdownMessage(`You’ve reached today’s mood log limit (${MOOD_DAILY_LIMIT}/day)`));
         updateMoodLimitUI();
         return;
@@ -2463,6 +2494,10 @@ async function saveWater() {
     if (!quotaResult.ok) {
       rollbackOptimisticWater();
       if (!waterInput.value) waterInput.value = rawWater;
+      if (quotaResult.error) {
+        updateWaterLimitUI();
+        return;
+      }
       showToast(buildDailyLimitCountdownMessage(`You’ve reached today’s water log limit (${WATER_DAILY_LIMIT}/day)`));
       updateWaterLimitUI();
       return;
@@ -3089,6 +3124,10 @@ async function saveSleep(){
       sleepDates.splice(optimisticSleepIndex, 1);
       await loadSleepData(user.uid);
       if (!sleepInput.value) sleepInput.value = rawSleep;
+      if (quotaResult.error) {
+        updateSleepLimitUI();
+        return;
+      }
       showToast(buildDailyLimitCountdownMessage(`You’ve reached today’s sleep log limit (${SLEEP_DAILY_LIMIT}/day)`));
       updateSleepLimitUI();
       return;
@@ -3214,7 +3253,7 @@ const focusSprintStatus = document.getElementById("focusSprintStatus");
 const focusSprintStartBtn = document.getElementById("focusSprintStartBtn");
 const focusSprintPauseBtn = document.getElementById("focusSprintPauseBtn");
 const focusSprintEndBtn = document.getElementById("focusSprintEndBtn");
-const FOCUS_SPRINT_DURATION_OPTIONS = new Set([5, 10, 15, 25]);
+const FOCUS_SPRINT_DURATION_OPTIONS = new Set([5, 10, 15, 25, 30, 40, 60]);
 let focusSprintDurationMs = 10 * 60 * 1000;
 let focusSprintRemainingMs = focusSprintDurationMs;
 let focusSprintEndsAt = 0;
@@ -3725,6 +3764,10 @@ async function saveGratitude(){
     if (!quotaResult.ok) {
       await loadGratitude(user.uid);
       if (!gratitudeInput.value) gratitudeInput.value = t;
+      if (quotaResult.error) {
+        updateGratitudeLimitUI();
+        return;
+      }
       showToast(buildDailyLimitCountdownMessage(`You’ve reached today’s gratitude limit (${GRATITUDE_DAILY_LIMIT}/day)`));
       updateGratitudeLimitUI();
       return;

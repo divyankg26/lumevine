@@ -58,8 +58,52 @@ const firestoreModule = await import("https://www.gstatic.com/firebasejs/10.12.2
 const authModule = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
 
 const { initializeApp, getApps } = firebaseAppModule;
-const { getFirestore, collection, collectionGroup, addDoc, getDocs, getDocsFromServer, serverTimestamp, deleteDoc, doc, updateDoc, setDoc, getDoc, getDocFromServer, runTransaction, query, where, onSnapshot } = firestoreModule;
+const { getFirestore, collection, collectionGroup, addDoc: firestoreAddDoc, getDocs, getDocsFromServer, serverTimestamp, deleteDoc: firestoreDeleteDoc, doc, updateDoc: firestoreUpdateDoc, setDoc: firestoreSetDoc, getDoc, getDocFromServer, runTransaction: firestoreRunTransaction, query, where, onSnapshot } = firestoreModule;
 const { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, sendEmailVerification, sendPasswordResetEmail, fetchSignInMethodsForEmail, deleteUser, updateProfile, EmailAuthProvider, linkWithCredential, GoogleAuthProvider, signInWithPopup } = authModule;
+
+let firestoreWritesInFlight = 0;
+
+function trackFirestoreWrite(write) {
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    showOfflineActionToast("offline");
+  }
+
+  firestoreWritesInFlight += 1;
+  let writePromise;
+  try {
+    writePromise = write();
+  } catch (err) {
+    firestoreWritesInFlight = Math.max(0, firestoreWritesInFlight - 1);
+    throw err;
+  }
+  return Promise.resolve(writePromise).finally(() => {
+    firestoreWritesInFlight = Math.max(0, firestoreWritesInFlight - 1);
+  });
+}
+
+function addDoc(...args) {
+  return trackFirestoreWrite(() => firestoreAddDoc(...args));
+}
+
+function setDoc(...args) {
+  return trackFirestoreWrite(() => firestoreSetDoc(...args));
+}
+
+function updateDoc(...args) {
+  return trackFirestoreWrite(() => firestoreUpdateDoc(...args));
+}
+
+function deleteDoc(...args) {
+  return trackFirestoreWrite(() => firestoreDeleteDoc(...args));
+}
+
+function runTransaction(...args) {
+  return trackFirestoreWrite(() => firestoreRunTransaction(...args));
+}
+
+window.addEventListener("offline", () => {
+  if (firestoreWritesInFlight > 0) showOfflineActionToast("pending");
+});
 
 // Firebase Config
 const firebaseConfig = {
@@ -1105,19 +1149,19 @@ const LUMEVINE_THEMES = {
   orchid: {
     label: "Orchid",
     description: "Reflect",
-    swatch: "linear-gradient(145deg,#D7B7D5,#7C3A62 72%)",
+    swatch: "radial-gradient(circle at 16% 18%,rgba(241,122,203,.88),transparent 58%),radial-gradient(circle at 88% 78%,rgba(120,223,255,.82),transparent 58%),linear-gradient(128deg,#362149 0%,#412151 47%,#234d66 100%)",
     browserTint: "#E9DDED"
   },
   mist: {
     label: "Mist",
     description: "Restore",
-    swatch: "linear-gradient(145deg,#B7D8FF,#28777D 72%)",
+    swatch: "radial-gradient(circle at 16% 18%,rgba(183,216,255,.95),transparent 58%),radial-gradient(circle at 88% 78%,rgba(121,221,215,.88),transparent 58%),linear-gradient(128deg,#25446b 0%,#23495e 50%,#24676a 100%)",
     browserTint: "#10284A"
   },
   moss: {
     label: "Moss",
     description: "Ground",
-    swatch: "linear-gradient(145deg,#B5E6D0,#356955 72%)",
+    swatch: "radial-gradient(circle at 16% 18%,rgba(181,230,208,.88),transparent 58%),radial-gradient(circle at 88% 78%,rgba(131,201,174,.85),transparent 58%),linear-gradient(128deg,#345f58 0%,#316253 50%,#477964 100%)",
     browserTint: "#173B36"
   }
 };
@@ -1704,11 +1748,15 @@ const popupScrollLockSelector = '[id$="Modal"], [id$="modal"], [aria-modal="true
 function syncPopupScrollLock() {
   const shouldLock = Array.from(document.querySelectorAll(popupScrollLockSelector))
     .some((popup) => popup.getClientRects().length > 0
-      && getComputedStyle(popup).visibility !== "hidden");
-  if (shouldLock === popupScrollLockActive || !document.body) return;
+      && getComputedStyle(popup).visibility !== "hidden"
+      && popup.getAttribute("aria-hidden") !== "true");
+  if (!document.body) return;
+  const bodyLocked = document.body.classList.contains("popup-scroll-locked");
+  const rootLocked = document.documentElement.classList.contains("popup-scroll-locked");
+  if (shouldLock === popupScrollLockActive && bodyLocked === shouldLock && rootLocked === shouldLock) return;
   popupScrollLockActive = shouldLock;
   if (shouldLock) {
-    popupScrollLockScrollY = window.scrollY;
+    if (!bodyLocked && !rootLocked) popupScrollLockScrollY = window.scrollY;
     document.body.style.setProperty("--app-popup-scroll-lock-top", `-${popupScrollLockScrollY}px`);
     document.documentElement.classList.add("popup-scroll-locked");
     document.body.classList.add("popup-scroll-locked");
@@ -1738,12 +1786,22 @@ function schedulePopupScrollLockSync() {
   });
 }
 
+function reconcilePopupScrollLockBeforeGesture() {
+  if (
+    !document.body?.classList.contains("popup-scroll-locked")
+    && !document.documentElement.classList.contains("popup-scroll-locked")
+  ) return;
+  syncPopupScrollLock();
+}
+
 new MutationObserver(schedulePopupScrollLockSync).observe(document.documentElement, {
   subtree: true,
   childList: true,
   attributes: true,
   attributeFilter: ["class", "style", "hidden", "aria-hidden"]
 });
+document.addEventListener("touchstart", reconcilePopupScrollLockBeforeGesture, { capture: true, passive: true });
+document.addEventListener("wheel", reconcilePopupScrollLockBeforeGesture, { capture: true, passive: true });
 schedulePopupScrollLockSync();
 
 appDialogConfirmBtn?.addEventListener("click", () => closeAppDialog(true));
@@ -4120,7 +4178,7 @@ async function initializeAuthenticatedSessionCore(user) {
   setInitialLoadingStates();
   updateClearDataButtonState();
   // Record last sign-in timestamp on the existing writable `timeSync` settings doc.
-  (async function writeLastSignInSafe() {
+  const welcomeBackCheckPromise = (async function writeLastSignInSafe() {
     welcomeBackThisSession = false;
     try {
       const timeSyncRef = doc(db, "users", user.uid, "settings", "timeSync");
@@ -4310,6 +4368,14 @@ async function initializeAuthenticatedSessionCore(user) {
     }
   });
   await maybeShowWelcomeGuide(user.uid).catch((err) => structuredLog('warn', 'welcome.guide', err?.message || String(err)));
+  void Promise.all([dataReadyPromise, initialDataLoadPromise, welcomeBackCheckPromise]).then(() => {
+    if (auth.currentUser?.uid !== user.uid) return;
+    updateWeeklyReview();
+    updateDashboardFocus();
+    maybeShowWeeklyHelpRecap(user.uid);
+  }).catch((err) => structuredLog("warn", "dashboard.post_load_refresh", err?.message || String(err), {
+    userId: user.uid
+  }));
   return { dataReadyPromise };
 }
 
@@ -11080,6 +11146,7 @@ let serverTimeOffsetMs = 0;
 let serverTimeSyncedAt = 0;
 let limitCountdownInterval = null;
 let lastFirestoreErrorAlertAt = 0;
+let lastOfflineActionToastAt = 0;
 let firestoreOfflineAlertShown = false;
 let firestoreOfflineAlertNeedsRecovery = false;
 let persistedBarGraphs = null;
@@ -11627,6 +11694,18 @@ function resetFirestoreOfflineAlert() {
   firestoreOfflineAlertNeedsRecovery = false;
 }
 
+function showOfflineActionToast(state = "offline") {
+  const now = Date.now();
+  if (now - lastOfflineActionToastAt < 2500) return;
+  lastOfflineActionToastAt = now;
+  const message = state === "pending"
+    ? "Connection dropped while saving. Keep Lumevine open and check if your change saved after reconnecting."
+    : state === "failed"
+      ? "Connection unavailable. Your recent change may not have saved; check before trying again."
+      : "You're offline. This change may not save; reconnect and check before retrying.";
+  showToast(message, { duration: 6500 });
+}
+
 function notifyFirestoreError(err, alreadyLogged = false, options = {}) {
   if (!alreadyLogged) console.error("Firestore operation failed:", err);
   const authUser = auth?.currentUser || null;
@@ -11640,22 +11719,26 @@ function notifyFirestoreError(err, alreadyLogged = false, options = {}) {
     return;
   }
   const isOfflineError = looksOffline && options.offlineVerified === true;
+  const isOfflineActionError = looksOffline && (options.offlineVerified || options.connectivityProbeFailed);
   if (isOfflineError) activateLocalAiOfflineMode();
   if (isOfflineError && options.suppressOfflineAlert) return;
   if (isOfflineError && firestoreOfflineAlertShown) return;
+  if (isOfflineActionError) {
+    if (isOfflineError) {
+      firestoreOfflineAlertShown = true;
+      firestoreOfflineAlertNeedsRecovery = true;
+    }
+    showOfflineActionToast(firestoreWritesInFlight > 0 ? "pending" : "failed");
+    lastFirestoreErrorAlertAt = Date.now();
+    return;
+  }
   const now = Date.now();
   if (isOfflineError || now - lastFirestoreErrorAlertAt > 4000) {
     if (isOfflineError) {
       firestoreOfflineAlertShown = true;
       firestoreOfflineAlertNeedsRecovery = true;
     }
-    const title = isOfflineError
-      ? "Connection unavailable"
-      : "Something went wrong";
-    void appAlert(
-      isOfflineError ? FIRESTORE_OFFLINE_MESSAGE : FIRESTORE_CRASH_MESSAGE,
-      { title }
-    );
+    void appAlert(FIRESTORE_CRASH_MESSAGE, { title: "Something went wrong" });
     lastFirestoreErrorAlertAt = now;
   }
 }
@@ -12480,7 +12563,12 @@ function updateWeeklyReview() {
   if (weeklyRange) {
     const startLabelDate = dateKeyToDate(dateToKey(currentStart)) || currentStart;
     const endLabelDate = dateKeyToDate(dateToKey(currentEnd)) || currentEnd;
-    weeklyRange.innerText = `A gentle look at ${startLabelDate.toLocaleDateString()} – ${endLabelDate.toLocaleDateString()}`;
+    const dateFormat = new Intl.DateTimeFormat(undefined, {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric"
+    });
+    weeklyRange.innerText = `A gentle look at ${dateFormat.format(startLabelDate)} – ${dateFormat.format(endLabelDate)}`;
   }
 
   const improved = [];
@@ -12626,6 +12714,48 @@ function renderWeeklyRecapList(list, items, fallback) {
   });
 }
 
+function markWeeklyHelpRecapSeen(userId) {
+  const safeUserId = String(userId || "").trim();
+  if (!safeUserId) return;
+  const weekKey = dateToKey(getWeekRanges().currentStart);
+  if (!weekKey) return;
+  try {
+    localStorage.setItem(`lumevine.weeklyHelpRecapSeen.v1.${safeUserId}`, weekKey);
+  } catch (err) {
+    structuredLog("warn", "weekly.recap.seen", err?.message || String(err));
+  }
+}
+
+function maybeShowWeeklyHelpRecap(userId) {
+  const safeUserId = String(userId || "").trim();
+  if (
+    !safeUserId
+    || auth.currentUser?.uid !== safeUserId
+    || welcomeGuideModal?.style.display === "flex"
+  ) return;
+  const modal = document.getElementById("weeklyHelpRecapModal");
+  if (!modal || modal.style.display === "flex") return;
+
+  const { currentStart, currentEnd, previousStart, previousEnd } = getWeekRanges();
+  const weekKey = dateToKey(currentStart);
+  if (!weekKey) return;
+  try {
+    if (localStorage.getItem(`lumevine.weeklyHelpRecapSeen.v1.${safeUserId}`) === weekKey) return;
+  } catch (err) {
+    structuredLog("warn", "weekly.recap.seen_read", err?.message || String(err));
+  }
+
+  const metrics = [
+    computeWeekMetrics(currentStart, currentEnd),
+    computeWeekMetrics(previousStart, previousEnd)
+  ];
+  const hasRecentEntries = metrics.some((week) => (
+    week.moodDays + week.sleepDays + week.waterDays + week.taskDays + week.rescueDays > 0
+  ));
+  if (!hasRecentEntries) return;
+  openWeeklyHelpRecapModal();
+}
+
 function openWeeklyHelpRecapModal() {
   const modal = document.getElementById("weeklyHelpRecapModal");
   if (!modal) return;
@@ -12654,6 +12784,7 @@ function openWeeklyHelpRecapModal() {
   );
   modal.style.display = "flex";
   modal.setAttribute("aria-hidden", "false");
+  markWeeklyHelpRecapSeen(auth.currentUser?.uid);
   modal.querySelector("button[aria-label='Close weekly recap']")?.focus();
 }
 
@@ -15781,6 +15912,172 @@ function getEvidenceBasedWellbeingSuggestions({
   return recommendations;
 }
 
+const TODAY_FOCUS_GENTLE_IDEAS = [
+  {
+    action: "Keep one part of your day simple, and leave the rest flexible.",
+    state: "Keep it flexible",
+    prompt: "You do not need to add more just because you have room."
+  },
+  {
+    action: "Take a few minutes for something familiar that you enjoy, without needing to finish it.",
+    state: "Make room for enjoyment",
+    prompt: "A small amount of time can be enough."
+  },
+  {
+    action: "If you need one, choose a comfortable drink or snack that suits you.",
+    state: "Choose what feels good",
+    prompt: "There is no target or rule to meet."
+  },
+  {
+    action: "Take a short pause between activities, if your day allows.",
+    state: "Leave a little space",
+    prompt: "The pause does not need to be productive."
+  },
+  {
+    action: "Make one small part of your space more comfortable, if that would help.",
+    state: "Adjust your space",
+    prompt: "A small change is enough; you can also leave it as it is."
+  },
+  {
+    action: "Put on a familiar song, or enjoy a little quiet—whichever feels better.",
+    state: "Choose a sound or some quiet",
+    prompt: "There is no one right way to take a pause."
+  },
+  {
+    action: "If it suits you, step outside or look through a window and notice what is there.",
+    state: "Notice your surroundings",
+    prompt: "You can keep this brief and accessible."
+  },
+  {
+    action: "Give yourself extra time to switch between activities, if you can.",
+    state: "Take transitions gently",
+    prompt: "You do not have to move at anyone else's pace."
+  },
+  {
+    action: "Reach out to someone supportive, or enjoy some quiet if that is what you need.",
+    state: "Choose connection or quiet",
+    prompt: "Both are valid ways to care for yourself."
+  },
+  {
+    action: "Choose a low-effort activity you enjoy, and stop whenever you have had enough.",
+    state: "Keep it comfortable",
+    prompt: "There is nothing you need to complete."
+  },
+  {
+    action: "Notice one thing that has gone okay today, without turning it into a goal.",
+    state: "Notice what is going okay",
+    prompt: "It does not need to be anything big."
+  },
+  {
+    action: "Let one non-urgent expectation wait if your day would feel easier that way.",
+    state: "Make room for yourself",
+    prompt: "Changing the plan is allowed."
+  },
+  {
+    action: "Try a brief stretch or comfortable change of position, or choose rest instead.",
+    state: "Move or rest",
+    prompt: "Choose what feels accessible for you today."
+  },
+  {
+    action: "Set aside a few minutes without needing to use them for anything.",
+    state: "Leave a little open space",
+    prompt: "Rest does not need to be earned."
+  },
+  {
+    action: "Do one familiar part of your routine at a gentler pace, if you like.",
+    state: "Keep a familiar rhythm",
+    prompt: "You can keep, change, or skip the routine."
+  },
+  {
+    action: "Choose between a small practical step and a pause—either is a valid choice.",
+    state: "Choose what fits",
+    prompt: "You can decide again later if your needs change."
+  },
+  {
+    action: "Put something you may need within easy reach, if that would make the next part easier.",
+    state: "Make the next part easier",
+    prompt: "A small bit of preparation is plenty."
+  },
+  {
+    action: "Spend a few minutes on something creative or hands-on, just for the experience.",
+    state: "Try something creative",
+    prompt: "It does not need to become a project."
+  },
+  {
+    action: "Take a brief break from one source of extra noise or screen input, if you can.",
+    state: "Lower the input",
+    prompt: "A small pause is optional; choose what works for you."
+  },
+  {
+    action: "If it feels comfortable, take a short walk or move in another way that suits you.",
+    state: "Move in your own way",
+    prompt: "Movement can be adapted, and rest is fine too."
+  },
+  {
+    action: "Choose one thing you would like to make easier for yourself today.",
+    state: "Make one thing easier",
+    prompt: "It can be a small adjustment or asking someone for help."
+  },
+  {
+    action: "Spend a little time with something that feels comforting or familiar.",
+    state: "Choose a comfort",
+    prompt: "A brief moment can be enough."
+  },
+  {
+    action: "If your schedule allows, leave a little breathing room before your next commitment.",
+    state: "Leave some breathing room",
+    prompt: "You do not have to fill every available minute."
+  },
+  {
+    action: "Take a moment to check whether you would prefer company, quiet, movement, or rest.",
+    state: "Check what you need",
+    prompt: "You can choose one small thing, or do nothing for now."
+  }
+];
+
+const TODAY_FOCUS_PENDING_TASK_IDEAS = [
+  {
+    action: "If you would like, you could finish one pending task today—or just take its first small step.",
+    state: "One task, if it helps",
+    prompt: "It is also okay to leave it for later."
+  },
+  {
+    action: "Would finishing one pending task make today a little easier? You could start whenever you feel ready.",
+    state: "Choose a task if you want",
+    prompt: "There is no need to do the whole list."
+  },
+  {
+    action: "If you have room for it, choose one pending task and work on it at a comfortable pace.",
+    state: "A manageable task",
+    prompt: "You can pause, simplify it, or postpone it."
+  },
+  {
+    action: "You could pick the pending task that feels easiest to move forward, if you would like.",
+    state: "Start where it feels easiest",
+    prompt: "A few minutes is enough for now."
+  },
+  {
+    action: "If finishing something would feel satisfying, choose one pending task to try.",
+    state: "One small finish, if useful",
+    prompt: "You do not have to finish it today."
+  }
+];
+
+const todayFocusSuggestionOrders = new Map();
+
+function getRandomizedTodayFocusSuggestions(suggestions) {
+  const key = JSON.stringify(suggestions.map(({ action, prompt, type = "" }) => [action, prompt, type]));
+  if (!todayFocusSuggestionOrders.has(key)) {
+    const shuffled = [...suggestions];
+    for (let index = shuffled.length - 1; index > 0; index -= 1) {
+      const swapIndex = Math.floor(Math.random() * (index + 1));
+      [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
+    }
+    todayFocusSuggestionOrders.set(key, shuffled);
+  }
+  return todayFocusSuggestionOrders.get(key) || suggestions;
+}
+
 function formatWellbeingSuggestion(suggestion, { includePrompt = false } = {}) {
   if (!suggestion) return "";
   const parts = [String(suggestion.action || "").trim()];
@@ -16304,8 +16601,17 @@ function updateDashboardFocus() {
     moodLabel: moodMeta.label,
     moodLogged: moodMeta.logged,
     pendingTasks: pendingCount
-  });
-  const focusCopy = suggestions[0];
+  }).filter((suggestion) => suggestion.type !== "tasks");
+  const randomizedIdeas = getRandomizedTodayFocusSuggestions([
+    ...suggestions,
+    ...TODAY_FOCUS_GENTLE_IDEAS
+  ]);
+  let visibleIdeas = randomizedIdeas.slice(0, 3);
+  if (pendingCount > 0) {
+    const [taskIdea] = getRandomizedTodayFocusSuggestions(TODAY_FOCUS_PENDING_TASK_IDEAS);
+    visibleIdeas = [{ ...taskIdea, type: "tasks" }, ...visibleIdeas.slice(0, 2)];
+  }
+  const focusCopy = visibleIdeas[0];
 
   todayFocusActionEl.innerText = focusCopy.action;
   if (todayFocusStateEl) todayFocusStateEl.innerText = focusCopy.state;
@@ -16324,7 +16630,7 @@ function updateDashboardFocus() {
 
   if (todayFocusPrioritiesEl) {
     todayFocusPrioritiesEl.replaceChildren();
-    suggestions.slice(1, 3).forEach((suggestion) => {
+    visibleIdeas.slice(1, 3).forEach((suggestion) => {
       const item = document.createElement("li");
       const action = document.createElement("span");
       action.textContent = suggestion.action;
@@ -25751,6 +26057,10 @@ async function addReminder() {
     if (!quotaResult.ok) {
       if (!reminderText.value) reminderText.value = t;
       if (reminderMinutes && !reminderMinutes.value) reminderMinutes.value = String(rawAmount);
+      if (quotaResult.error) {
+        await updateReminderLimitUI(user.uid);
+        return;
+      }
       showToast(buildDailyLimitCountdownMessage(`You’ve reached today’s reminder limit (${REMINDER_DAILY_LIMIT}/day)`));
       await updateReminderLimitUI(user.uid);
       return;
@@ -26088,6 +26398,8 @@ function renderTask(entry, options = {}) {
   toggleBtn.setAttribute("aria-label", toggleBtn.title);
   toggleBtn.disabled = isPending || isUpcoming;
   toggleBtn.onclick = async () => {
+    const previousCompleted = entry.completed;
+    const previousCompletedAt = entry.completedAt;
     const recoveryBonusEligible = !entry.completed && isBurnoutRecoveryBonusEligible();
     entry.completed = !entry.completed;
     entry.completedAt = entry.completed ? getServerNowDate() : null;
@@ -26109,6 +26421,23 @@ function renderTask(entry, options = {}) {
         completed: entry.completed,
         completedAt: entry.completed ? serverTimestamp() : null
       }, 'tasks');
+    } catch (err) {
+      entry.completed = previousCompleted;
+      entry.completedAt = previousCompletedAt;
+      const currentIndex = taskEntries.findIndex((taskItem) => taskItem.id === entry.id);
+      if (currentIndex >= 0) {
+        taskEntries[currentIndex].completed = previousCompleted;
+        taskEntries[currentIndex].completedAt = previousCompletedAt;
+      }
+      renderTaskList();
+      updateInsights();
+      updateWellnessScore();
+      updateCrashPreventionUI();
+      notifyFirestoreError(err);
+      return;
+    }
+
+    try {
       if (entry.completed) {
         await rememberCompletedTaskForWellness(user.uid, entry.id);
         await awardBurnoutRecoveryBonus(user.uid, recoveryBonusEligible);
@@ -26299,6 +26628,10 @@ async function addTask(options = {}){
     if (!quotaResult.ok) {
       removeOptimisticTask();
       if (!task.value) task.value = t;
+      if (quotaResult.error) {
+        updateTaskLimitUI();
+        return;
+      }
       showToast(buildDailyLimitCountdownMessage(`You’ve reached today’s task limit (${TASK_DAILY_LIMIT}/day)`));
       updateTaskLimitUI();
       return;
@@ -26948,6 +27281,10 @@ async function saveMood() {
         moodHistory.pop();
         moodDates.pop();
         await loadMoods(user.uid);
+        if (quotaResult.error) {
+          updateMoodLimitUI();
+          return;
+        }
         showToast(buildDailyLimitCountdownMessage(`You’ve reached today’s mood log limit (${MOOD_DAILY_LIMIT}/day)`));
         updateMoodLimitUI();
         return;
@@ -27177,6 +27514,10 @@ async function saveWater() {
     if (!quotaResult.ok) {
       rollbackOptimisticWater();
       if (!waterInput.value) waterInput.value = rawWater;
+      if (quotaResult.error) {
+        updateWaterLimitUI();
+        return;
+      }
       showToast(buildDailyLimitCountdownMessage(`You’ve reached today’s water log limit (${WATER_DAILY_LIMIT}/day)`));
       updateWaterLimitUI();
       return;
@@ -27803,6 +28144,10 @@ async function saveSleep(){
       sleepDates.splice(optimisticSleepIndex, 1);
       await loadSleepData(user.uid);
       if (!sleepInput.value) sleepInput.value = rawSleep;
+      if (quotaResult.error) {
+        updateSleepLimitUI();
+        return;
+      }
       showToast(buildDailyLimitCountdownMessage(`You’ve reached today’s sleep log limit (${SLEEP_DAILY_LIMIT}/day)`));
       updateSleepLimitUI();
       return;
@@ -27928,7 +28273,7 @@ const focusSprintStatus = document.getElementById("focusSprintStatus");
 const focusSprintStartBtn = document.getElementById("focusSprintStartBtn");
 const focusSprintPauseBtn = document.getElementById("focusSprintPauseBtn");
 const focusSprintEndBtn = document.getElementById("focusSprintEndBtn");
-const FOCUS_SPRINT_DURATION_OPTIONS = new Set([5, 10, 15, 25]);
+const FOCUS_SPRINT_DURATION_OPTIONS = new Set([5, 10, 15, 25, 30, 40, 60]);
 let focusSprintDurationMs = 10 * 60 * 1000;
 let focusSprintRemainingMs = focusSprintDurationMs;
 let focusSprintEndsAt = 0;
@@ -28439,6 +28784,10 @@ async function saveGratitude(){
     if (!quotaResult.ok) {
       await loadGratitude(user.uid);
       if (!gratitudeInput.value) gratitudeInput.value = t;
+      if (quotaResult.error) {
+        updateGratitudeLimitUI();
+        return;
+      }
       showToast(buildDailyLimitCountdownMessage(`You’ve reached today’s gratitude limit (${GRATITUDE_DAILY_LIMIT}/day)`));
       updateGratitudeLimitUI();
       return;

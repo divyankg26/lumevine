@@ -31,6 +31,21 @@
   let cardIntroStarted = false;
   let cardIntroTimer = 0;
 
+  function scrollDashboardToTop() {
+    const rootStyle = document.documentElement.style;
+    const previousBehavior = rootStyle.getPropertyValue("scroll-behavior");
+    const previousPriority = rootStyle.getPropertyPriority("scroll-behavior");
+    rootStyle.setProperty("scroll-behavior", "auto", "important");
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+    window.scrollTo(0, 0);
+    if (previousBehavior) {
+      rootStyle.setProperty("scroll-behavior", previousBehavior, previousPriority);
+    } else {
+      rootStyle.removeProperty("scroll-behavior");
+    }
+  }
+
   function finishInitialCardIntro() {
     window.clearTimeout(cardIntroTimer);
     dashboard?.classList.remove("cards-intro");
@@ -68,7 +83,7 @@
       }
     });
 
-    if (shouldScroll) window.scrollTo({ top: 0, behavior: "smooth" });
+    if (shouldScroll) scrollDashboardToTop();
   }
 
   buttons.forEach((button) => {

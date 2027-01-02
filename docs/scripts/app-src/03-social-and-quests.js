@@ -1120,6 +1120,7 @@ let serverTimeOffsetMs = 0;
 let serverTimeSyncedAt = 0;
 let limitCountdownInterval = null;
 let lastFirestoreErrorAlertAt = 0;
+let lastOfflineActionToastAt = 0;
 let firestoreOfflineAlertShown = false;
 let firestoreOfflineAlertNeedsRecovery = false;
 let persistedBarGraphs = null;
@@ -1667,6 +1668,18 @@ function resetFirestoreOfflineAlert() {
   firestoreOfflineAlertNeedsRecovery = false;
 }
 
+function showOfflineActionToast(state = "offline") {
+  const now = Date.now();
+  if (now - lastOfflineActionToastAt < 2500) return;
+  lastOfflineActionToastAt = now;
+  const message = state === "pending"
+    ? "Connection dropped while saving. Keep Lumevine open and check if your change saved after reconnecting."
+    : state === "failed"
+      ? "Connection unavailable. Your recent change may not have saved; check before trying again."
+      : "You're offline. This change may not save; reconnect and check before retrying.";
+  showToast(message, { duration: 6500 });
+}
+
 function notifyFirestoreError(err, alreadyLogged = false, options = {}) {
   if (!alreadyLogged) console.error("Firestore operation failed:", err);
   const authUser = auth?.currentUser || null;
@@ -1680,22 +1693,26 @@ function notifyFirestoreError(err, alreadyLogged = false, options = {}) {
     return;
   }
   const isOfflineError = looksOffline && options.offlineVerified === true;
+  const isOfflineActionError = looksOffline && (options.offlineVerified || options.connectivityProbeFailed);
   if (isOfflineError) activateLocalAiOfflineMode();
   if (isOfflineError && options.suppressOfflineAlert) return;
   if (isOfflineError && firestoreOfflineAlertShown) return;
+  if (isOfflineActionError) {
+    if (isOfflineError) {
+      firestoreOfflineAlertShown = true;
+      firestoreOfflineAlertNeedsRecovery = true;
+    }
+    showOfflineActionToast(firestoreWritesInFlight > 0 ? "pending" : "failed");
+    lastFirestoreErrorAlertAt = Date.now();
+    return;
+  }
   const now = Date.now();
   if (isOfflineError || now - lastFirestoreErrorAlertAt > 4000) {
     if (isOfflineError) {
       firestoreOfflineAlertShown = true;
       firestoreOfflineAlertNeedsRecovery = true;
     }
-    const title = isOfflineError
-      ? "Connection unavailable"
-      : "Something went wrong";
-    void appAlert(
-      isOfflineError ? FIRESTORE_OFFLINE_MESSAGE : FIRESTORE_CRASH_MESSAGE,
-      { title }
-    );
+    void appAlert(FIRESTORE_CRASH_MESSAGE, { title: "Something went wrong" });
     lastFirestoreErrorAlertAt = now;
   }
 }
@@ -2520,7 +2537,12 @@ function updateWeeklyReview() {
   if (weeklyRange) {
     const startLabelDate = dateKeyToDate(dateToKey(currentStart)) || currentStart;
     const endLabelDate = dateKeyToDate(dateToKey(currentEnd)) || currentEnd;
-    weeklyRange.innerText = `A gentle look at ${startLabelDate.toLocaleDateString()} – ${endLabelDate.toLocaleDateString()}`;
+    const dateFormat = new Intl.DateTimeFormat(undefined, {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric"
+    });
+    weeklyRange.innerText = `A gentle look at ${dateFormat.format(startLabelDate)} – ${dateFormat.format(endLabelDate)}`;
   }
 
   const improved = [];
@@ -2666,6 +2688,48 @@ function renderWeeklyRecapList(list, items, fallback) {
   });
 }
 
+function markWeeklyHelpRecapSeen(userId) {
+  const safeUserId = String(userId || "").trim();
+  if (!safeUserId) return;
+  const weekKey = dateToKey(getWeekRanges().currentStart);
+  if (!weekKey) return;
+  try {
+    localStorage.setItem(`lumevine.weeklyHelpRecapSeen.v1.${safeUserId}`, weekKey);
+  } catch (err) {
+    structuredLog("warn", "weekly.recap.seen", err?.message || String(err));
+  }
+}
+
+function maybeShowWeeklyHelpRecap(userId) {
+  const safeUserId = String(userId || "").trim();
+  if (
+    !safeUserId
+    || auth.currentUser?.uid !== safeUserId
+    || welcomeGuideModal?.style.display === "flex"
+  ) return;
+  const modal = document.getElementById("weeklyHelpRecapModal");
+  if (!modal || modal.style.display === "flex") return;
+
+  const { currentStart, currentEnd, previousStart, previousEnd } = getWeekRanges();
+  const weekKey = dateToKey(currentStart);
+  if (!weekKey) return;
+  try {
+    if (localStorage.getItem(`lumevine.weeklyHelpRecapSeen.v1.${safeUserId}`) === weekKey) return;
+  } catch (err) {
+    structuredLog("warn", "weekly.recap.seen_read", err?.message || String(err));
+  }
+
+  const metrics = [
+    computeWeekMetrics(currentStart, currentEnd),
+    computeWeekMetrics(previousStart, previousEnd)
+  ];
+  const hasRecentEntries = metrics.some((week) => (
+    week.moodDays + week.sleepDays + week.waterDays + week.taskDays + week.rescueDays > 0
+  ));
+  if (!hasRecentEntries) return;
+  openWeeklyHelpRecapModal();
+}
+
 function openWeeklyHelpRecapModal() {
   const modal = document.getElementById("weeklyHelpRecapModal");
   if (!modal) return;
@@ -2694,6 +2758,7 @@ function openWeeklyHelpRecapModal() {
   );
   modal.style.display = "flex";
   modal.setAttribute("aria-hidden", "false");
+  markWeeklyHelpRecapSeen(auth.currentUser?.uid);
   modal.querySelector("button[aria-label='Close weekly recap']")?.focus();
 }
 
