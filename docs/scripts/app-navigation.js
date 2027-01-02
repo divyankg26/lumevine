@@ -59,6 +59,7 @@
     cards.forEach((card) => {
       card.hidden = card.dataset.appView !== view;
     });
+    window.dispatchEvent(new CustomEvent("lumevine:dashboard-view-change", { detail: { view } }));
     buttons.forEach((button) => {
       if (button.dataset.appViewButton === view) {
         button.setAttribute("aria-current", "page");

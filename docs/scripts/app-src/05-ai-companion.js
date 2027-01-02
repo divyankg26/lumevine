@@ -4693,7 +4693,8 @@ function formatChatMarkdown(text) {
     } else if (scanningCodeBlock) {
       lines.push(line);
     } else {
-      const spacedLine = line
+      let spacedLine = line
+        .replace(/(^|\s)(#{1,6})\s+(?=\S)/g, (match, prefix, hashes) => `${prefix}${prefix ? "\n\n" : ""}${hashes} `)
         .replace(/\s+([1-9][.)])\s+/g, "\n\n$1 ")
         .replace(
           /(^|\n)([ \t]*\d+[.)][ \t]+.*?)([ \t]+Hope you enjoyed\b.*)$/i,
@@ -4704,6 +4705,10 @@ function formatChatMarkdown(text) {
           return `${separator.trimEnd()}\n\n${label}: `;
         })
         .replace(/(^|[.!?]\s+)(Ingredients|Instructions|Directions|Method|Preparation|Steps|Introduction|Conclusion|Summary|Tips|Materials|Equipment|Serving suggestions)\s*:\s*/gi, "$1\n\n**$2**\n\n");
+      spacedLine = spacedLine.replace(
+        /(^|\n)(\s*#{1,6}\s+(?:ingredients|materials|equipment)\s*:[^\n]*)/gi,
+        (match, lineStart, headingLine) => `${lineStart}${headingLine.replace(/:\s*-\s+/, ":\n- ").replace(/\s+-\s+/g, "\n- ")}`
+      );
       lines.push(...spacedLine.split("\n"));
     }
   });
@@ -4747,11 +4752,12 @@ function formatChatMarkdown(text) {
       return;
     }
 
-    const heading = line.match(/^\s{0,3}#{1,6}\s+(.+)$/);
+    const heading = line.match(/^\s{0,3}(#{1,6})\s+(.+)$/);
     if (heading) {
       flushParagraph();
       flushList();
-      blocks.push(`<p class="chat-markdown-paragraph"><strong>${formatChatMarkdownInline(heading[1])}</strong></p>`);
+      const headingLevel = Math.min(heading[1].length + 1, 6);
+      blocks.push(`<h${headingLevel} class="chat-markdown-heading">${formatChatMarkdownInline(heading[2].trim())}</h${headingLevel}>`);
       return;
     }
     if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
@@ -4821,22 +4827,206 @@ function scrollChatRowIntoView(row) {
 
 function scrollChatToLatest() {
   if (!chat) return;
+  if (aiChatSubmitting) {
+    chatLatestScrollPending = true;
+    updateChatLatestButton();
+    return;
+  }
+  if (!chat.clientHeight) {
+    chatLatestScrollPending = true;
+    updateChatLatestButton();
+    return;
+  }
+  chatLatestScrollPending = false;
   const reveal = () => {
+    if (aiChatSubmitting) return;
     const bottom = Math.max(0, chat.scrollHeight - chat.clientHeight);
-    chat.scrollTop = bottom;
-    chat.scrollTo({ top: bottom, behavior: "auto" });
+    scrollChatInstantly(bottom);
+    updateChatLatestButton();
   };
   reveal();
   requestAnimationFrame(reveal);
-  setTimeout(reveal, 0);
-  setTimeout(reveal, 80);
-  setTimeout(reveal, 300);
-  setTimeout(reveal, 800);
-  setTimeout(reveal, 1500);
 }
 
-window.addEventListener("load", () => {
-  if (chat?.querySelector(".chat-message")) scrollChatToLatest();
+function scrollChatInstantly(top) {
+  const previousBehavior = chat.style.scrollBehavior;
+  chat.style.scrollBehavior = "auto";
+  chat.scrollTop = top;
+  chat.style.scrollBehavior = previousBehavior;
+}
+
+let chatLatestScrollPending = false;
+let chatViewActive = false;
+let chatScrollReturnState = null;
+let chatPendingReturnRestore = null;
+let cancelChatLatestAnimation = () => {};
+let lastVisibleChatPosition = null;
+
+function updateChatLatestButton() {
+  if (!chat) return;
+  const remaining = chat.scrollHeight - chat.scrollTop - chat.clientHeight;
+  if (chat.clientHeight > 0) {
+    lastVisibleChatPosition = { scrollTop: chat.scrollTop, remaining };
+  }
+  if (chatLatestBtn) chatLatestBtn.hidden = chat.clientHeight <= 0 || remaining <= 44;
+}
+
+function restoreChatAfterGeneration() {
+  if (!chatViewActive) return;
+  const savedState = chatPendingReturnRestore;
+  chatPendingReturnRestore = null;
+  if (savedState?.wasScrolledUp && Date.now() - savedState.leftAt < 10_000) {
+    chatLatestScrollPending = false;
+    scrollChatInstantly(Math.min(savedState.scrollTop, Math.max(0, chat.scrollHeight - chat.clientHeight)));
+    updateChatLatestButton();
+    return;
+  }
+  if (savedState || chatLatestScrollPending) scrollChatToLatest();
+}
+
+function cancelChatLatestScroll() {
+  cancelChatLatestAnimation();
+  cancelChatLatestAnimation = () => {};
+}
+
+function scrollChatRapidlyToLatest() {
+  if (!chat) return;
+  cancelChatLatestScroll();
+  const prefersReducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const startTop = chat.scrollTop;
+  const initialBottom = Math.max(0, chat.scrollHeight - chat.clientHeight);
+  if (prefersReducedMotion) {
+    scrollChatInstantly(initialBottom);
+    updateChatLatestButton();
+    return;
+  }
+  if (initialBottom - startTop <= chat.clientHeight * 10) {
+    chat.scrollTo({ top: initialBottom, behavior: "smooth" });
+    return;
+  }
+
+  const startTime = performance.now();
+  const preScrollDuration = 32;
+  const fadeOutDuration = 32;
+  const fadeInDuration = 40;
+  const finalScrollDuration = 72;
+  const fadeOutEnd = preScrollDuration + fadeOutDuration;
+  const preScrollTarget = startTop + Math.min(
+    initialBottom - startTop,
+    chat.clientHeight * 1.2
+  );
+  const previousBehavior = chat.style.scrollBehavior;
+  const previousOpacity = chat.style.opacity;
+  let frameId = 0;
+  let completed = false;
+  let jumpedToLatest = false;
+  let jumpTime = 0;
+  let finalScrollStartTop = 0;
+  const cleanup = () => {
+    chat.style.scrollBehavior = previousBehavior;
+    chat.style.opacity = previousOpacity;
+    chat.removeEventListener("wheel", cancel, true);
+    chat.removeEventListener("touchstart", cancel, true);
+    chat.removeEventListener("pointerdown", cancel, true);
+    if (cancelChatLatestAnimation === cancel) cancelChatLatestAnimation = () => {};
+  };
+  const cancel = () => {
+    if (completed) return;
+    completed = true;
+    if (frameId) cancelAnimationFrame(frameId);
+    cleanup();
+  };
+  const animate = (now) => {
+    if (completed) return;
+    const elapsed = Math.max(0, now - startTime);
+    if (elapsed < preScrollDuration) {
+      const progress = elapsed / preScrollDuration;
+      const easedProgress = 1 - Math.pow(1 - progress, 3);
+      chat.scrollTop = startTop + (preScrollTarget - startTop) * easedProgress;
+    } else if (elapsed < fadeOutEnd) {
+      chat.scrollTop = preScrollTarget;
+      chat.style.opacity = String(1 - (elapsed - preScrollDuration) / fadeOutDuration);
+    } else {
+      if (!jumpedToLatest) {
+        const latestBottom = Math.max(0, chat.scrollHeight - chat.clientHeight);
+        const finalScrollDistance = Math.min(120, Math.max(48, chat.clientHeight * 0.25));
+        finalScrollStartTop = Math.max(0, latestBottom - finalScrollDistance);
+        chat.scrollTop = finalScrollStartTop;
+        chat.style.opacity = "0";
+        jumpedToLatest = true;
+        jumpTime = now;
+        updateChatLatestButton();
+        frameId = requestAnimationFrame(animate);
+        return;
+      }
+      const finalScrollProgress = Math.min(1, (now - jumpTime) / finalScrollDuration);
+      const easedFinalScrollProgress = 1 - Math.pow(1 - finalScrollProgress, 3);
+      const latestBottom = Math.max(0, chat.scrollHeight - chat.clientHeight);
+      chat.scrollTop = finalScrollStartTop + (latestBottom - finalScrollStartTop) * easedFinalScrollProgress;
+      const fadeInProgress = Math.min(1, (now - jumpTime) / fadeInDuration);
+      chat.style.opacity = String(fadeInProgress);
+      updateChatLatestButton();
+      if (fadeInProgress >= 1 && finalScrollProgress >= 1) {
+        completed = true;
+        chat.scrollTop = latestBottom;
+        cleanup();
+        updateChatLatestButton();
+        return;
+      }
+    }
+    updateChatLatestButton();
+    frameId = requestAnimationFrame(animate);
+  };
+
+  chat.style.scrollBehavior = "auto";
+  cancelChatLatestAnimation = cancel;
+  chat.addEventListener("wheel", cancel, { capture: true, passive: true });
+  chat.addEventListener("touchstart", cancel, { capture: true, passive: true });
+  chat.addEventListener("pointerdown", cancel, true);
+  frameId = requestAnimationFrame(animate);
+}
+
+chat?.addEventListener("scroll", updateChatLatestButton, { passive: true });
+chatLatestBtn?.addEventListener("click", () => {
+  if (!chat) return;
+  chatLatestScrollPending = false;
+  chatPendingReturnRestore = null;
+  scrollChatRapidlyToLatest();
+});
+if (chat && typeof MutationObserver !== "undefined") {
+  const chatContentObserver = new MutationObserver(updateChatLatestButton);
+  chatContentObserver.observe(chat, { childList: true, subtree: true, characterData: true });
+}
+window.addEventListener("lumevine:dashboard-view-change", (event) => {
+  const nextChatViewActive = event.detail?.view === "reflect";
+  if (chatViewActive && !nextChatViewActive) {
+    cancelChatLatestScroll();
+    const lastPosition = lastVisibleChatPosition || {
+      scrollTop: chat.scrollTop,
+      remaining: chat.scrollHeight - chat.scrollTop - chat.clientHeight
+    };
+    chatScrollReturnState = {
+      scrollTop: lastPosition.scrollTop,
+      leftAt: Date.now(),
+      wasScrolledUp: lastPosition.remaining > 1
+    };
+  } else if (!chatViewActive && nextChatViewActive) {
+    const savedState = chatScrollReturnState;
+    chatScrollReturnState = null;
+    if (savedState?.wasScrolledUp && Date.now() - savedState.leftAt < 10_000) {
+      if (aiChatSubmitting) {
+        chatPendingReturnRestore = savedState;
+      } else {
+        chatLatestScrollPending = false;
+        scrollChatInstantly(Math.min(savedState.scrollTop, Math.max(0, chat.scrollHeight - chat.clientHeight)));
+      }
+    } else {
+      chatPendingReturnRestore = null;
+      scrollChatToLatest();
+    }
+  }
+  chatViewActive = nextChatViewActive;
+  updateChatLatestButton();
 });
 
 function renderAiTypingMessage(anchorRow = null, createdAt = getServerNowDate()) {
@@ -4865,7 +5055,7 @@ function renderAiTypingMessage(anchorRow = null, createdAt = getServerNowDate())
   }
   setAiClearButtonState(true);
   updateAiLimitUI();
-  scrollChatRowIntoView(row);
+  updateChatLatestButton();
   return row;
 }
 
@@ -4942,7 +5132,7 @@ function renderChatDaySeparator(dateValue, dayKey) {
   chat.appendChild(separator);
 }
 
-function renderChatMessage(role, messageText, isHtml, chatId, fieldName, createdAt = getServerNowDate()) {
+function renderChatMessage(role, messageText, isHtml, chatId, fieldName, createdAt = getServerNowDate(), autoScroll = true) {
   clearStatusState(chat);
   const messageDate = toDateSafe(createdAt) || getServerNowDate();
   const dayKey = getLocalDateKey(messageDate) || "";
@@ -4981,11 +5171,11 @@ function renderChatMessage(role, messageText, isHtml, chatId, fieldName, created
   chat.appendChild(row);
   setAiClearButtonState(true);
   updateAiLimitUI();
-  if (role === "user") {
-    chat.scrollTop = chat.scrollHeight;
-  } else {
-    scrollChatRowIntoView(row);
+  if (autoScroll && !aiChatSubmitting) {
+    if (role === "user") scrollChatToLatest();
+    else scrollChatRowIntoView(row);
   }
+  updateChatLatestButton();
   return row;
 }
 
@@ -5087,12 +5277,12 @@ async function editChatMessage(chatId, fieldName, textNode, role) {
   }
 }
 
-function renderChatPair(entry) {
+function renderChatPair(entry, autoScroll = true) {
   const createdAt = entry.createdAt || entry.time || getServerNowDate();
-  renderChatMessage("user", entry.userMessage || "", false, entry.id, "userMessage", createdAt);
+  renderChatMessage("user", entry.userMessage || "", false, entry.id, "userMessage", createdAt, autoScroll);
   const aiResponse = entry.aiResponse || "";
   const aiResponseIsHtml = !!entry.aiResponseIsHtml;
-  renderChatMessage("ai", aiResponse, aiResponseIsHtml, entry.id, "aiResponse", createdAt);
+  renderChatMessage("ai", aiResponse, aiResponseIsHtml, entry.id, "aiResponse", createdAt, autoScroll);
   rememberAiResponseSignature(aiResponse, aiResponseIsHtml);
   rememberAssistantQuestion(aiResponse, aiResponseIsHtml);
 
@@ -5245,7 +5435,7 @@ async function loadAiChats(userId) {
 
     docs.forEach((entry) => {
       if (entry.userMessage) rememberPrompt(entry.userMessage);
-      renderChatPair(entry);
+      renderChatPair(entry, false);
     });
     const recentPairs = docs
       .filter((entry) => entry.userMessage || entry.aiResponse)
@@ -5523,6 +5713,7 @@ async function aiChat(){
     }
   } finally {
     aiChatSubmitting = false;
+    restoreChatAfterGeneration();
     setAiClearButtonState(aiSessionState.memoryPairs.length > 0);
     updateAiLimitUI();
   }

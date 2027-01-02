@@ -1608,33 +1608,26 @@ function focusDashboardCard(cardType) {
 }
 
 function getDayProgressDetails({ moodLogged, sleepLogged, hasWaterGoal, waterToday, waterGoalValue, totalTasks, doneTasks }) {
-  const progressSignalReferenceUnits = 10;
   const signals = [
     { complete: moodLogged ? 1 : 0, weight: 1 },
     { complete: sleepLogged ? 1 : 0, weight: 1 }
   ];
-  const trackedParts = ["mood and sleep check-ins"];
+  const trackedParts = ["mood", "sleep"];
   if (hasWaterGoal && waterGoalValue > 0) {
-    const waterWeight = Math.min(
-      1,
-      Math.max(1 / progressSignalReferenceUnits, waterGoalValue / progressSignalReferenceUnits)
-    );
     signals.push({
       complete: Math.min(1, Math.max(0, Number(waterToday) || 0) / waterGoalValue),
-      weight: waterWeight
+      weight: 1
     });
-    trackedParts.push("your water goal");
+    trackedParts.push("water goal");
   }
   if (totalTasks > 0) {
-    const taskWeight = Math.min(
-      1,
-      Math.max(1 / progressSignalReferenceUnits, totalTasks / progressSignalReferenceUnits)
-    );
+    const safeTotalTasks = Math.max(0, Number(totalTasks) || 0);
+    const safeDoneTasks = Math.min(safeTotalTasks, Math.max(0, Number(doneTasks) || 0));
     signals.push({
-      complete: Math.min(1, Math.max(0, Number(doneTasks) || 0) / totalTasks),
-      weight: taskWeight
+      complete: safeDoneTasks / safeTotalTasks,
+      weight: 1
     });
-    trackedParts.push(`${totalTasks} planned task${totalTasks === 1 ? "" : "s"}`);
+    trackedParts.push(`${safeDoneTasks}/${safeTotalTasks} planned task${safeTotalTasks === 1 ? "" : "s"}`);
   }
 
   const percent = Math.round(
@@ -1655,7 +1648,7 @@ function getDayProgressDetails({ moodLogged, sleepLogged, hasWaterGoal, waterTod
   return {
     percent,
     ...progressState,
-    note: `Reflects ${trackedSummary}. This is a snapshot, not a score.`
+    note: `Tracked areas: ${trackedSummary}. Each area is weighted equally.${hasWaterGoal ? "" : " Water isn't included because no goal is set."} This is a snapshot, not a score.`
   };
 }
 

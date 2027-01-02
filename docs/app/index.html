@@ -36,9 +36,9 @@
 
 <link rel="stylesheet" href="../styles/base.css?v=20270102-1">
 <link rel="stylesheet" href="../styles/layout.css?v=20270101-13">
-<link rel="stylesheet" href="../styles/components.css?v=20270101-16">
+<link rel="stylesheet" href="../styles/components.css?v=20270102-4">
 <link rel="stylesheet" href="../styles/responsive.css?v=20261202-1">
-<link rel="stylesheet" href="../styles/app-redesign.css?v=20270102-5">
+<link rel="stylesheet" href="../styles/app-redesign.css?v=20270102-6">
 </head>
 <body>
 
@@ -771,7 +771,12 @@
 <button id="aiClearBtn" class="ai-clear-btn" onclick="clearAiChats()">Clear</button>
 </div>
 <p class="micro-tip">Bring whatever is on your mind; a little context can help me support you.</p>
+<div class="chat-viewport">
 <div class="chat" id="chat"></div>
+<button id="chatLatestBtn" class="chat-latest-btn" type="button" aria-label="Scroll to latest message" title="Scroll to latest message" hidden>
+  <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 3.5v12m-5-5 5 5 5-5"/></svg>
+</button>
+</div>
 <div class="input-group">
 <textarea id="aiInput" rows="2" placeholder="What would feel helpful to talk through?"></textarea>
 <button id="aiTalkBtn" onclick="aiChat()">Talk</button>
@@ -1172,7 +1177,7 @@
     if (terms && legalTerms) legalTerms.innerHTML = terms.innerHTML;
   })();
 </script>
-<script src="../scripts/app.js?v=20270102-4"></script>
-<script src="../scripts/app-navigation.js?v=20270101-3"></script>
+<script src="../scripts/app.js?v=20270102-16"></script>
+<script src="../scripts/app-navigation.js?v=20270102-1"></script>
 </body>
 </html>

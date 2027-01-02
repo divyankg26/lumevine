@@ -157,6 +157,62 @@ textarea:focus-visible{
   border:1px solid rgba(255,255,255,.2);
 }
 
+.chat-viewport{
+  position:relative;
+  display:flex;
+  flex:1 1 0;
+  min-height:0;
+}
+
+.chat-viewport .chat{
+  width:100%;
+}
+
+.chat-latest-btn{
+  position:absolute;
+  z-index:2;
+  right:18px;
+  bottom:14px;
+  display:flex;
+  width:38px;
+  height:38px;
+  min-height:38px;
+  align-items:center;
+  justify-content:center;
+  box-sizing:border-box;
+  padding:0;
+  margin:0;
+  border:1px solid rgba(255,255,255,.38);
+  border-radius:50%;
+  background:rgba(35,25,66,.9);
+  color:#fff;
+  line-height:0;
+  box-shadow:0 6px 16px rgba(0,0,0,.24);
+  cursor:pointer;
+}
+
+.chat-latest-btn[hidden]{
+  display:none !important;
+}
+
+.chat-latest-btn svg{
+  display:block;
+  flex:0 0 19px;
+  width:19px;
+  height:19px;
+  fill:none;
+  stroke:currentColor;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+  stroke-width:1.8;
+}
+
+.chat-latest-btn:hover,
+.chat-latest-btn:focus-visible{
+  background:rgba(55,41,95,.98);
+  border-color:rgba(255,255,255,.7);
+}
+
 #moodLogs{
   min-height:130px;
 }
@@ -1749,6 +1805,18 @@ button.minimum-day-try-another[hidden]{
 
 .chat-markdown-paragraph:last-child{
   margin-bottom:0;
+}
+
+.chat-markdown-heading{
+  margin:.85em 0 .4em;
+  color:inherit;
+  font-size:1.12em;
+  font-weight:750;
+  line-height:1.35;
+}
+
+.chat-markdown-heading:first-child{
+  margin-top:0;
 }
 
 .chat-markdown-list{

@@ -415,7 +415,7 @@ body:has(.dashboard[style*="display: grid"]:not(.preload-shell)) > .app-brand-he
   color:#fff;
 }
 
-.app-dashboard-grid button:not(.app-view-button):not(.task-schedule-trigger):not(.focus-sprint-secondary):not(.spotify-playlist-secondary):not(.water-clear-btn):not(.wellness-info-btn):not(.ai-clear-btn):not(.routine-clear-btn),
+.app-dashboard-grid button:not(.app-view-button):not(.task-schedule-trigger):not(.focus-sprint-secondary):not(.spotify-playlist-secondary):not(.water-clear-btn):not(.wellness-info-btn):not(.ai-clear-btn):not(.routine-clear-btn):not(.chat-latest-btn),
 #accountPanel button:not(.account-tab-btn):not(.theme-choice),
 .app-dialog-modal button:not([class]),
 #tosModal button:not([class]){
@@ -424,7 +424,7 @@ body:has(.dashboard[style*="display: grid"]:not(.preload-shell)) > .app-brand-he
   color:#fff;
 }
 
-.app-dashboard-grid button:not(.app-view-button):not(.task-schedule-trigger):not(.focus-sprint-secondary):not(.spotify-playlist-secondary):not(.water-clear-btn):not(.wellness-info-btn):not(.ai-clear-btn):not(.routine-clear-btn):hover:not(:disabled),
+.app-dashboard-grid button:not(.app-view-button):not(.task-schedule-trigger):not(.focus-sprint-secondary):not(.spotify-playlist-secondary):not(.water-clear-btn):not(.wellness-info-btn):not(.ai-clear-btn):not(.routine-clear-btn):not(.chat-latest-btn):hover:not(:disabled),
 #accountPanel button:not(.account-tab-btn):not(.theme-choice):hover:not(:disabled),
 .app-dialog-modal button:not([class]):hover:not(:disabled),
 #tosModal button:not([class]):hover:not(:disabled){

@@ -1342,6 +1342,7 @@ const accountUid = document.getElementById("accountUid");
 const clearDataBtn = document.getElementById("clearDataBtn");
 const signOutBtn = document.getElementById("signOutBtn");
 const chat = document.getElementById("chat");
+const chatLatestBtn = document.getElementById("chatLatestBtn");
 const aiInput = document.getElementById("aiInput");
 const aiTalkBtn = document.getElementById("aiTalkBtn");
 const aiClearBtn = document.getElementById("aiClearBtn");
